@@ -2,7 +2,7 @@
 
 A small phone app for eating enough to gain weight: one-tap favourites, barcode scanning, meal suggestions based on what is left today, water, and a weight goal that adjusts your calories.
 
-There is no account and no server. Everything you log stays in the browser on your phone. A barcode scan sends only the barcode to [Open Food Facts](https://world.openfoodfacts.org).
+There is no account and no server. Everything you log stays in the browser on your phone, unless you choose to [send daily totals to your own Google Sheet](google-sheet/README.md). A barcode scan sends only the barcode to [Open Food Facts](https://world.openfoodfacts.org).
 
 ## Put it on an iPhone
 

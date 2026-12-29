@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import { startCamera, readFile } from './scan.js';
+import * as Sheet from './sheet.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -28,7 +29,7 @@ let S, loadError = false;
 try { S = readSaved(); } catch { S = fresh(); loadError = !!localStorage.getItem(KEY); }
 function save() {
   if (loadError) return;
-  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { toast('Could not save. Your phone may be out of space.'); }
+  try { localStorage.setItem(KEY, JSON.stringify(S)); Sheet.soon(); } catch { toast('Could not save. Your phone may be out of space.'); }
 }
 const dayOf = k => S.days[k] ||= { log: [], water: [] };
 
@@ -188,9 +189,18 @@ function drawSettings() {
     <button class="link" data-act="editBody">Recalculate from my body and goal weight</button></section>
   <section><h2>Mass gainer</h2>${g ? `<button class="item" data-act="editFood" data-id="gainer"><span class="grow"><b>${esc(g.name)}</b><small>${esc(g.serving)}, ${macros(g)}</small></span><span class="soft">Edit</span></button>` : '<p class="soft" style="margin:6px 0 12px">Add it once and it becomes a one-tap shake.</p><button class="go" data-act="gainer">Set up mass gainer</button>'}</section>
   <section><div class="head"><h2>My foods</h2><button class="link" data-act="newFood">New food</button></div>${S.foods.filter(f => f.id !== 'gainer').length ? `<ul>${S.foods.filter(f => f.id !== 'gainer').map(f => `<li><button class="item" data-act="editFood" data-id="${esc(f.id)}"><span class="grow"><b>${esc(f.name)}</b><small>${esc(f.serving)}, ${macros(f)}</small></span><span class="soft">Edit</span></button></li>`).join('')}</ul>` : '<p class="soft">Foods you scan, type in or save as a meal appear here.</p>'}</section>
-  <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">Your log lives only on this phone. Save a backup to Files or iCloud Drive now and then. ${S.backup ? `Last backup: ${nice(S.backup)}.` : 'No backup yet.'}</p>
+  <section id="sheetLink">${drawSheet()}</section>
+  <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">Your full log lives only on this phone. Save a backup to Files or iCloud Drive now and then. ${S.backup ? `Last backup: ${nice(S.backup)}.` : 'No backup yet.'}</p>
     <div class="row"><button class="go grow" data-act="backup">Save a backup</button><label class="grow" style="margin:0"><input type="file" id="restore" accept=".json,application/json"><button class="wide" data-act="restore">Restore</button></label></div></section>
   <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and nothing about you.</p></section>`;
+}
+
+function drawSheet() {
+  const s = Sheet.status();
+  if (!s) return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 0">Optional. Sends your daily totals, targets and weigh-ins to a sheet in your own Google account. Foods stay on this phone. <a href="https://github.com/TY8698123/bulk-log/tree/main/google-sheet" style="color:inherit">How to set it up</a></p>
+    <label>Web app link<input id="sl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label><p class="err" id="slErr" role="alert"></p><button class="go wide" data-act="sheetConnect">Connect</button>`;
+  const when = s.last ? new Date(s.last).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet';
+  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected. Last sent: ${when}.</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div>`;
 }
 
 /* ---------- first run and body form ---------- */
@@ -372,12 +382,19 @@ const act = {
   saveTargets() { const k = num('#tk'), p = num('#tp'), w = num('#tw'); if (!(k >= 1200 && k <= 8000 && p >= 30 && p <= 400 && w >= 500 && w <= 8000)) return toast('One of those targets is outside a sensible range.'); if (k !== S.targets.kcal) S.plan.changed = today(); S.targets = { kcal: Math.round(k), protein: Math.round(p), water: Math.round(w) }; save(); toast('Targets saved'); },
   editBody() { sheet(bodyForm(false)); showCalc(); },
   saveBody(d) { const { b, goal, bad } = readBody(); if (bad) return void ($('#err').textContent = bad); const first = d.id === 'first', k = today(), t = L.targets(b); if (!first && t.kcal !== S.targets.kcal) S.plan.changed = k; S.plan = { ...S.plan, goal, rate: b.rate, start: first ? b.weight : S.plan.start, from: first ? k : S.plan.from }; S.body = b; S.targets = t; if (first) S.weights[k] = b.weight; save(); navigator.storage?.persist?.(); if ($('#sheet').open) closeSheet(); render(); scrollTo(0, 0); if (first && !L.resolve('gainer', S)) act.gainer(); },
+  async sheetConnect(d, b) {
+    b.disabled = true; b.textContent = 'Connecting'; const error = await Sheet.connect($('#sl').value.trim());
+    if (error) { b.disabled = false; b.textContent = 'Connect'; if ($('#slErr')) $('#slErr').textContent = error; } else { refreshSheet(); toast('Connected. Your totals are in the sheet.'); }
+  },
+  async sheetSend() { const error = await Sheet.send(); refreshSheet(); toast(error || 'The sheet is up to date'); },
+  sheetOff() { Sheet.disconnect(); refreshSheet(); toast('Disconnected. The sheet keeps what it has.'); },
   async backup() {
     const data = JSON.stringify({ ...S, backup: today() }), file = new File([data], `bulk-log-${today()}.json`, { type: 'application/json' });
     try { if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } S.backup = today(); save(); render(); } catch (e) { if (e.name !== 'AbortError') toast('Could not save the backup. Try again.'); }
   },
   restoreYes() { S = ctx.data; loadError = false; save(); closeSheet(); view = today(); render(); toast('Backup restored'); }
 };
+const refreshSheet = () => { if ($('#sheetLink')) $('#sheetLink').innerHTML = drawSheet(); };
 function addWater(m) { const w = dayOf(view).water; w.push(m); save(); toast(`Added ${m} ml of water`, () => { w.pop(); }); render(); }
 
 // A backup is a file anyone could have edited, so every value is checked.
@@ -388,7 +405,7 @@ function checkBackup(x) {
     && O(x.weights) && Object.entries(x.weights).every(([k, v]) => K(k) && N(v)) && O(x.barcodes) && O(x.days) && Object.entries(x.days).every(([k, d]) => K(k) && O(d) && all(d.log, e => str(e.id) && str(e.name) && N(e.h) && N(e.q) && O(e.u) && m(e) && m(e.u)) && Array.isArray(d.water) && d.water.every(N));
 }
 
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act[b.dataset.act]?.(b.dataset); else if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act[b.dataset.act]?.(b.dataset, b); else if (e.target.id === 'sheet') closeSheet(); });
 document.addEventListener('input', e => {
   const id = e.target.id;
   if (id === 'q') showHits(); else if (id === 'pq') { if ($('#pg')) $('#pg').value = n1((num('#pq') || 0) * ctx.r.g); showSum(); }
@@ -417,4 +434,5 @@ const wake = () => {
 document.addEventListener('visibilitychange', wake); setInterval(wake, 60000);
 addEventListener('resize', () => tab === 'progress' && S.targets && drawCharts());
 render();
+Sheet.init(() => loadError ? null : S, () => { if (Sheet.status()) refreshSheet(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

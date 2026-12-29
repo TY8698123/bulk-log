@@ -261,3 +261,33 @@ export function looksOff({ kcal, p, c, f }) {
   if (kcal <= 0) return m > 20;
   return 4 * p > kcal * 1.25 || (c > 0 && f > 0 && Math.abs(m - kcal) > Math.max(40, kcal * 0.3));
 }
+
+/* ---------- google sheet ---------- */
+
+const r1 = v => Math.round(v * 10) / 10;
+
+// A simple guide for carbs and fat: 25% of calories from fat, carbs take the rest.
+export function macroTargets({ kcal, protein }) {
+  const fat = Math.round(kcal * 0.25 / 9);
+  return { fat, carbs: Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4)) };
+}
+
+// One row per day, in the column order of google-sheet/Code.gs. Totals only,
+// never the foods. null means "leave what the sheet has". Targets go on today.
+export function sheetRows(state, today) {
+  const T = state.targets, m = macroTargets(T), keys = new Set([today, ...Object.keys(state.weights)]);
+  for (const [k, d] of Object.entries(state.days)) if (d.log.length || d.water.length) keys.add(k);
+  return [...keys].sort().map(k => {
+    const t = totals(state.days[k]);
+    return [k, Math.round(t.kcal), r1(t.p), r1(t.c), r1(t.f), Math.round(t.water), state.weights[k] ?? null,
+      ...(k === today ? [T.kcal, T.protein, m.carbs, m.fat, T.water, state.plan.goal, state.plan.start] : Array(7).fill(null))];
+  });
+}
+
+// Says what is wrong with a pasted link, or '' when it looks right.
+export function linkProblem(url) {
+  if (/^https:\/\/script\.google\.com\/(a\/)?macros\/([\w.-]+\/)?s\/[\w-]{20,}\/exec$/.test(url)) return '';
+  if (/docs\.google\.com\/spreadsheets/.test(url)) return "That's the address of the sheet itself. You need the Web app URL from Deploy, which ends in /exec.";
+  if (/\/dev$/.test(url)) return "That's the test link. Use the Web app URL from Deploy, which ends in /exec.";
+  return 'Paste the whole Web app URL. It starts with https://script.google.com and ends in /exec.';
+}
