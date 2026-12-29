@@ -43,3 +43,7 @@ test('link check', () => {
   assert.match(L.linkProblem('https://docs.google.com/spreadsheets/d/abc/edit'), /sheet itself/); assert.match(L.linkProblem('https://script.google.com/macros/s/AKfycbx1234567890abcdef/dev'), /test link/);
   assert.ok(L.linkProblem('https://evil.example/macros/s/AKfycbx1234567890abcdef/exec'));
 });
+test('app and offline copy have the same version', () => {
+  const v = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8').match(/VERSION = '(\d+)'/)[1];
+  assert.equal(v('../sw.js'), v('../js/app.js'));
+});

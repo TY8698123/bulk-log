@@ -25,6 +25,17 @@ export async function connect(url) {
 }
 export function disconnect() { clearTimeout(timer); link = null; keep(); }
 
+// The browser hides why a request failed, so work it out from what still gets through.
+let blocked = false;
+addEventListener('securitypolicyviolation', e => { if (/connect-src/.test(e.effectiveDirective)) blocked = true; });
+async function explain(url) {
+  if (navigator.onLine === false) return "You're offline. It will send when you're back.";
+  await new Promise(r => setTimeout(r, 50));
+  if (blocked) return 'The app is only half updated. Close it fully, open it again, then retry.';
+  try { await fetch(url, { mode: 'no-cors', credentials: 'omit' }); } catch { return "This phone couldn't get through to Google's script service. A VPN, content blocker or weak signal can cause that."; }
+  return "Google answered, but didn't let the app in. Usually Who has access isn't set to Anyone, or the script wasn't authorized.";
+}
+
 // Only days that differ from what the sheet last confirmed are sent, so a
 // failed or repeated send is harmless.
 export async function send() {
@@ -38,10 +49,15 @@ export async function send() {
   try {
     const body = JSON.stringify({ v: 1, rows });
     // Plain text keeps this a simple request, which Google's script service needs.
-    const r = await fetch(mine.url, { method: 'POST', body, keepalive: body.length < 60000, credentials: 'omit', referrerPolicy: 'no-referrer' });
-    const out = await r.json();
-    if (out?.ok !== true) error = 'The sheet script reported a problem. Check that you pasted all of the script.';
-  } catch { error = navigator.onLine === false ? "You're offline. It will send when you're back." : "Couldn't reach the sheet. Check that access is set to Anyone, then try again."; }
+    // keepalive only while the app is closing: Safari is unreliable at following
+    // Google's redirect with it, and a lost reply just means sending again later.
+    const closing = document.visibilityState === 'hidden' && body.length < 60000;
+    const r = await fetch(mine.url, { method: 'POST', body, credentials: 'omit', ...(closing ? { keepalive: true } : {}) });
+    const text = await r.text(); let out = null;
+    try { out = JSON.parse(text); } catch { /* a Google page, not our script */ }
+    if (!out) error = 'Google answered, but not with the script. In Apps Script, check that all of the code is pasted and saved, then make a new deployment and use its link.';
+    else if (out.ok !== true) error = `The script reported: ${String(out.message || 'unknown problem').slice(0, 200)}`;
+  } catch { error = await explain(mine.url); }
   busy = false;
   if (link === mine) {
     if (!error) { for (const r of rows) mine.sent[r[0]] = JSON.stringify(r); mine.last = Date.now(); }

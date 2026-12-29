@@ -2,6 +2,7 @@ import * as L from './logic.js';
 import { startCamera, readFile } from './scan.js';
 import * as Sheet from './sheet.js';
 
+const VERSION = '3'; // same as in sw.js
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n0 = v => Math.round(v).toLocaleString('en-US');
@@ -192,7 +193,7 @@ function drawSettings() {
   <section id="sheetLink">${drawSheet()}</section>
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">Your full log lives only on this phone. Save a backup to Files or iCloud Drive now and then. ${S.backup ? `Last backup: ${nice(S.backup)}.` : 'No backup yet.'}</p>
     <div class="row"><button class="go grow" data-act="backup">Save a backup</button><label class="grow" style="margin:0"><input type="file" id="restore" accept=".json,application/json"><button class="wide" data-act="restore">Restore</button></label></div></section>
-  <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and nothing about you.</p></section>`;
+  <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and nothing about you.</p><p class="soft" style="margin-top:10px">Version ${VERSION}</p></section>`;
 }
 
 function drawSheet() {
@@ -383,8 +384,8 @@ const act = {
   editBody() { sheet(bodyForm(false)); showCalc(); },
   saveBody(d) { const { b, goal, bad } = readBody(); if (bad) return void ($('#err').textContent = bad); const first = d.id === 'first', k = today(), t = L.targets(b); if (!first && t.kcal !== S.targets.kcal) S.plan.changed = k; S.plan = { ...S.plan, goal, rate: b.rate, start: first ? b.weight : S.plan.start, from: first ? k : S.plan.from }; S.body = b; S.targets = t; if (first) S.weights[k] = b.weight; save(); navigator.storage?.persist?.(); if ($('#sheet').open) closeSheet(); render(); scrollTo(0, 0); if (first && !L.resolve('gainer', S)) act.gainer(); },
   async sheetConnect(d, b) {
-    b.disabled = true; b.textContent = 'Connecting'; const error = await Sheet.connect($('#sl').value.trim());
-    if (error) { b.disabled = false; b.textContent = 'Connect'; if ($('#slErr')) $('#slErr').textContent = error; } else { refreshSheet(); toast('Connected. Your totals are in the sheet.'); }
+    b.disabled = true; b.textContent = 'Connecting'; const url = $('#sl').value.trim(), error = await Sheet.connect(url);
+    if (error) { b.disabled = false; b.textContent = 'Connect'; if ($('#slErr')) $('#slErr').innerHTML = `${esc(error)}${/^https:\/\/script\.google\.com\//.test(url) ? `<br><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="color:inherit">Open the link to check it</a>` : ''}`; } else { refreshSheet(); toast('Connected. Your totals are in the sheet.'); }
   },
   async sheetSend() { const error = await Sheet.send(); refreshSheet(); toast(error || 'The sheet is up to date'); },
   sheetOff() { Sheet.disconnect(); refreshSheet(); toast('Disconnected. The sheet keeps what it has.'); },

@@ -12,4 +12,15 @@ Do steps 1 to 6 on a computer.
 6. Copy the Web app URL. It ends in `/exec`.
 7. In the app on your phone: Settings, Google Sheet, paste the link, Connect.
 
+## If it doesn't connect
+
+Open the Web app URL in a private browser window. It should show `Bulk log link is working`.
+
+- A Google sign-in or "You need access" page: "Who has access" isn't Anyone.
+- "Script function not found": the code wasn't pasted or saved before deploying.
+
+After any change choose Deploy, Manage deployments, the pencil, Version: New version, Deploy. The link stays the same.
+
+## Keep it private
+
 Keep the link to yourself. Someone who has it could write numbers into the sheet, though not read it. To cut it off, choose Deploy, Manage deployments, Archive.
