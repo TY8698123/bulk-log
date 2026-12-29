@@ -3,7 +3,7 @@ import { startCamera, readFile } from './scan.js';
 import * as Sheet from './sheet.js';
 import { findOnline } from './find.js';
 
-const VERSION = '4'; // same as in sw.js
+const VERSION = '5'; // same as in sw.js
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n0 = v => Math.round(v).toLocaleString('en-US');
@@ -73,6 +73,7 @@ function drawToday() {
     <p class="sub num">${n0(t.kcal)} of ${n0(T.kcal)} eaten</p>
     <div class="pbar"><div class="num"><span>Protein</span><span>${n0(t.p)} of ${n0(T.protein)} g</span></div><div class="bar"><i style="width:${Math.min(100, 100 * t.p / T.protein)}%"></i></div></div>
   </header>
+  <div id="syncNote">${isToday ? syncNote() : ''}</div>
   ${isToday ? drawNext(day, pc, h) : ''}
   <section><div class="head"><h2>Tap to log</h2><button class="link" data-act="editFavs">Edit</button></div><div class="favs">${S.favs.map((f, i) => favTile(f, i, day)).join('')}
     <button class="fav more" data-act="add" data-mode="fav"><b>Add a favourite</b><small>Any food, amount or shake</small></button></div></section>
@@ -198,12 +199,22 @@ function drawSettings() {
   <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and an online search sends the words you typed. Neither says anything about you.</p><p class="soft" style="margin-top:10px">Version ${VERSION}</p></section>`;
 }
 
+// Safari, the Home Screen app and a computer each keep their own log and their
+// own connection, which is easy to miss, so Today says when this one isn't linked.
+const HIDE = 'bulklog.nosheet', copyName = () => standalone() ? 'the Home Screen app' : /iPhone|iPad/.test(navigator.userAgent) ? 'Safari on your phone, not the Home Screen app' : "this computer's browser, not your phone";
+function syncNote() {
+  const s = Sheet.status(); let hid = false; try { hid = !!localStorage.getItem(HIDE); } catch { /* show it */ }
+  if (s ? !s.error : hid) return '';
+  return `<section><div class="note" style="margin:0"><h3>${s ? "Your widget isn't up to date" : "This copy isn't linked to your widget"}</h3><p style="margin-top:4px">${s ? esc(s.error) : 'What you log here stays here until you connect your Google Sheet.'}</p>
+    <div class="row" style="margin-top:10px"><button class="go grow" data-act="${s ? 'sheetSend' : 'goSheet'}">${s ? 'Send again' : 'Connect'}</button>${s ? '' : '<button class="grow" data-act="hideSheet">I don\'t use it</button>'}</div></div></section>`;
+}
+
 function drawSheet() {
   const s = Sheet.status();
-  if (!s) return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 0">Optional. Sends your daily totals, targets and weigh-ins to a sheet in your own Google account. Foods stay on this phone. <a href="https://github.com/TY8698123/bulk-log/tree/main/google-sheet" style="color:inherit">How to set it up</a></p>
+  if (!s) return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 0">Optional. Sends your daily totals, targets and weigh-ins to a sheet in your own Google account. Foods stay on this phone.</p><p class="note"><b>Not connected here.</b> You're in ${copyName()}. Each copy of the app keeps its own log, so connect the one you log in.</p><p class="soft" style="margin-top:10px"><a href="https://github.com/TY8698123/bulk-log/tree/main/google-sheet" style="color:inherit">How to set it up</a></p>
     <label>Web app link<input id="sl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label><p class="err" id="slErr" role="alert"></p><button class="go wide" data-act="sheetConnect">Connect</button>`;
   const when = s.last ? new Date(s.last).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet';
-  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected. Last sent: ${when}.${s.has ? ` It has your goal as <b>${n1(s.has.goal)} kg</b> and <b>${n0(s.has.kcal)} kcal</b> a day, and the widget catches up within about an hour.` : ''}</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div>`;
+  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected in ${copyName()}. Last sent: ${when}.${s.has ? ` It has your goal as <b>${n1(s.has.goal)} kg</b> and <b>${n0(s.has.kcal)} kcal</b> a day, and the widget catches up within about an hour.` : ''}</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div><button class="wide" style="margin-top:10px" data-act="sheetCopy">Copy the link for another copy of the app</button>`;
 }
 
 /* ---------- first run and body form ---------- */
@@ -474,6 +485,8 @@ const act = {
     if (error) { b.disabled = false; b.textContent = 'Connect'; if ($('#slErr')) $('#slErr').innerHTML = `${esc(error)}${/^https:\/\/script\.google\.com\//.test(url) ? `<br><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="color:inherit">Open the link to check it</a>` : ''}`; } else { refreshSheet(); toast('Connected. Your totals are in the sheet.'); }
   },
   async sheetSend() { const error = await Sheet.send(true); refreshSheet(); toast(error || 'The sheet is up to date'); },
+  goSheet() { act.tab({ id: 'settings' }); $('#sheetLink').scrollIntoView(); }, hideSheet() { try { localStorage.setItem(HIDE, '1'); } catch { /* shown again next time */ } refreshSheet(); },
+  async sheetCopy() { try { await navigator.clipboard.writeText(Sheet.address()); toast('Link copied. Keep it to yourself.'); } catch { toast('Could not copy. You can find it in Apps Script, under Manage deployments.'); } },
   sheetOff() { Sheet.disconnect(); refreshSheet(); toast('Disconnected. The sheet keeps what it has.'); },
   async backup() {
     const data = JSON.stringify({ ...S, backup: today() }), file = new File([data], `bulk-log-${today()}.json`, { type: 'application/json' });
@@ -481,7 +494,7 @@ const act = {
   },
   restoreYes() { S = ctx.data; loadError = false; save(); closeSheet(); view = today(); render(); toast('Backup restored'); }
 };
-const refreshSheet = () => { if ($('#sheetLink')) $('#sheetLink').innerHTML = drawSheet(); };
+const refreshSheet = () => { if ($('#sheetLink')) $('#sheetLink').innerHTML = drawSheet(); if ($('#syncNote')) $('#syncNote').innerHTML = view === today() ? syncNote() : ''; };
 function addWater(m) { const w = dayOf(view).water; w.push(m); save(); toast(`Added ${m} ml of water`, () => { w.pop(); }); render(); }
 
 // A backup is a file anyone could have edited, so every value is checked.
@@ -523,5 +536,5 @@ const wake = () => {
 document.addEventListener('visibilitychange', wake); setInterval(wake, 60000);
 addEventListener('resize', () => tab === 'progress' && S.targets && drawCharts());
 render();
-Sheet.init(() => loadError ? null : S, () => { if (Sheet.status()) refreshSheet(); });
+Sheet.init(() => loadError ? null : S, refreshSheet);
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

@@ -2,7 +2,7 @@
 // Change VERSION here and in js/app.js with every release, or phones keep the
 // old copy. A new version takes over once the app has been fully closed, so a
 // page never mixes files from two versions.
-const VERSION = '4';
+const VERSION = '5';
 const CACHE = 'bulk-log-' + VERSION;
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/logic.js', 'js/foods.js', 'js/scan.js', 'js/sheet.js', 'js/find.js',
   'vendor/zxing-reader.js', 'vendor/zxing_reader.wasm', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];

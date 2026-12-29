@@ -17,7 +17,7 @@ export function init(stateFn, onChange) {
   getState = stateFn; changed = onChange;
   addEventListener('online', () => send());
   document.addEventListener('visibilitychange', () => { if (link) { clearTimeout(timer); send(); } });
-  send(true); // each time the app opens, in case the sheet lost or changed something
+  send();
 }
 export function soon() { if (link) { clearTimeout(timer); timer = setTimeout(send, 1500); } }
 
@@ -28,6 +28,7 @@ export async function connect(url) {
   if (error) link = before;
   keep(); return error;
 }
+export const address = () => link?.url || '';
 export function disconnect() { clearTimeout(timer); link = null; keep(); }
 
 // The browser hides why a request failed, so work it out from what still gets through.
@@ -49,7 +50,12 @@ export async function send(all) {
   if (busy) { again = true; return ''; }
   const mine = link, now = new Date(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   if (all === true) delete mine.sent[day];
-  const rows = sheetRows(state, day).filter(r => mine.sent[r[0]] !== JSON.stringify(r));
+  const rows = sheetRows(state, day).map(r => {
+    // An untouched day says nothing about food, so another copy of the app that
+    // was only opened can't wipe what was logged here. Undoing the last entry can.
+    const before = mine.sent[r[0]], empty = a => a.slice(1, 6).every(v => !v);
+    return empty(r) && (!before || empty(JSON.parse(before))) ? r.map((v, i) => i > 0 && i < 6 ? null : v) : r;
+  }).filter(r => mine.sent[r[0]] !== JSON.stringify(r));
   if (!rows.length) return '';
   busy = true; let error = '';
   // Without a limit, one stalled request would hold up every later change.
