@@ -2,8 +2,9 @@ import * as L from './logic.js';
 import { startCamera, readFile } from './scan.js';
 import * as Sheet from './sheet.js';
 import { findOnline } from './find.js';
+import { estimate } from './ai.js';
 
-const VERSION = '5'; // same as in sw.js
+const VERSION = '6'; // same as in sw.js
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n0 = v => Math.round(v).toLocaleString('en-US');
@@ -49,12 +50,14 @@ function toast(text, undo) {
   t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), undo ? 6000 : 3500);
 }
 
-function log(r, q = 1, extra = {}) {
-  const u = { kcal: r.kcal, p: r.p, c: r.c, f: r.f }, key = view;
-  const e = { id: uid(), h: Math.round(hourNow() * 60) / 60, ref: r.id || '', name: r.name, serving: r.serving || '', q, u, shake: !!r.shake, ...extra };
-  scale(e, q); dayOf(key).log.push(e); save(); idea = 0;
-  toast(`Logged ${qty(q)}${r.name}, ${n0(e.kcal)} kcal`, () => { S.days[key].log = S.days[key].log.filter(x => x.id !== e.id); });
-  return e;
+function log(r, q = 1, extra = {}) { logAll([{ r, q, extra }]); }
+function logAll(list) {
+  const key = view, es = list.map(({ r, q, extra }) => {
+    const e = { id: uid(), h: Math.round(hourNow() * 60) / 60, ref: r.id || '', name: r.name, serving: r.serving || '', q, u: { kcal: r.kcal, p: r.p, c: r.c, f: r.f }, shake: !!r.shake, ...extra };
+    scale(e, q); return e;
+  });
+  dayOf(key).log.push(...es); save(); idea = 0;
+  toast(`Logged ${es.length > 1 ? `${es.length} foods` : qty(es[0].q) + es[0].name}, ${n0(es.reduce((s, e) => s + e.kcal, 0))} kcal`, () => { S.days[key].log = S.days[key].log.filter(x => !es.includes(x)); });
 }
 function scale(e, q) { e.q = q; for (const k of ['kcal', 'p', 'c', 'f']) e[k] = e.u[k] * q; }
 
@@ -77,15 +80,15 @@ function drawToday() {
   ${isToday ? drawNext(day, pc, h) : ''}
   <section><div class="head"><h2>Tap to log</h2><button class="link" data-act="editFavs">Edit</button></div><div class="favs">${S.favs.map((f, i) => favTile(f, i, day)).join('')}
     <button class="fav more" data-act="add" data-mode="fav"><b>Add a favourite</b><small>Any food, amount or shake</small></button></div></section>
+  <section id="eaten"><div class="head"><h2>Eaten ${isToday ? 'today' : 'this day'}</h2><button class="link" data-act="copyDay">Copy ${isToday ? 'yesterday' : 'day before'}</button></div>
+    ${log.length ? `<ul>${log.map(e => `<li class="li"><button class="item" data-act="entry" data-id="${esc(e.id)}"><span class="grow"><b>${qty(e.q)}${esc(e.name)}</b><small class="num">${n0(e.kcal)} kcal, ${n0(e.p)} g protein, ${clock(e.h)}</small></span><span class="do">Edit</span></button><button class="plus del" data-act="dropEntry" data-id="${esc(e.id)}" aria-label="Delete ${esc(e.name)}">✕</button></li>`).join('')}</ul>
+    ${log.length > 1 ? '<button class="link" data-act="saveMeal">Save some of these as one meal</button>' : ''}` : '<p class="soft">Nothing yet. Tap a favourite, or Add food and type what you had.</p>'}</section>
   <section><div class="head"><h2>Water</h2><span class="num">${n0(t.water)} of ${n0(T.water)} ml</span></div>
     <div class="bar wbar"><i style="width:${Math.min(100, 100 * t.water / T.water)}%"></i></div>
-    <div class="row" style="margin-top:12px">${[250, 500].map(m => `<button class="grow" data-act="water" data-n="${m}">+ ${m} ml</button>`).join('')}<button data-act="waterMore">Other</button></div></section>
+    <div class="row" style="margin-top:12px">${[250, 500].map(m => `<button class="grow" data-act="water" data-n="${m}">+ ${m} ml</button>`).join('')}<button data-act="waterMore">${day?.water?.length ? 'Edit' : 'Other'}</button></div></section>
   <section><div class="head"><h2>Breakfast and snack routine</h2></div><ul>${S.routine.map(r => routineRow(r, day)).join('')}</ul>
     <div class="min"><b>Minimum day</b><br><small>For busy or low-appetite days. Hit these two and it still counts.</small>
-      <div class="row"><span><i class="tick ${t.shake ? 'y' : ''}">${t.shake ? '✓' : ''}</i>One shake</span><span><i class="tick ${t.p >= T.protein * 0.7 ? 'y' : ''}">${t.p >= T.protein * 0.7 ? '✓' : ''}</i>${n0(T.protein * 0.7)} g protein</span></div></div></section>
-  <section><div class="head"><h2>Eaten ${isToday ? 'today' : 'this day'}</h2><button class="link" data-act="copyDay">Copy ${isToday ? 'yesterday' : 'day before'}</button></div>
-    ${log.length ? `<ul>${log.map(e => `<li><button class="item" data-act="entry" data-id="${esc(e.id)}"><span class="grow"><b>${qty(e.q)}${esc(e.name)}</b><small>${clock(e.h)}${e.serving ? ', ' + esc(e.serving) : ''}</small></span><span class="val num"><b>${n0(e.kcal)}</b><small>${n0(e.p)} g protein</small></span></button></li>`).join('')}</ul>
-    ${log.length > 1 ? '<button class="link" data-act="saveMeal">Save some of these as one meal</button>' : ''}` : '<p class="soft">Nothing yet. Tap a favourite or scan something to start.</p>'}</section>`;
+      <div class="row"><span><i class="tick ${t.shake ? 'y' : ''}">${t.shake ? '✓' : ''}</i>One shake</span><span><i class="tick ${t.p >= T.protein * 0.7 ? 'y' : ''}">${t.p >= T.protein * 0.7 ? '✓' : ''}</i>${n0(T.protein * 0.7)} g protein</span></div></div></section>`;
 }
 
 function favTile(f, i, day) {
@@ -196,7 +199,7 @@ function drawSettings() {
   <section id="sheetLink">${drawSheet()}</section>
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">Your full log lives only on this phone. Save a backup to Files or iCloud Drive now and then. ${S.backup ? `Last backup: ${nice(S.backup)}.` : 'No backup yet.'}</p>
     <div class="row"><button class="go grow" data-act="backup">Save a backup</button><label class="grow" style="margin:0"><input type="file" id="restore" accept=".json,application/json"><button class="wide" data-act="restore">Restore</button></label></div></section>
-  <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and an online search sends the words you typed. Neither says anything about you.</p><p class="soft" style="margin-top:10px">Version ${VERSION}</p></section>`;
+  <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and a brand search sends the words you typed. AI lookup sends the food you typed through your own Google script to Claude, made by Anthropic. Your weight, targets and log are never included.</p><p class="soft" style="margin-top:10px">Version ${VERSION}</p></section>`;
 }
 
 // Safari, the Home Screen app and a computer each keep their own log and their
@@ -214,7 +217,7 @@ function drawSheet() {
   if (!s) return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 0">Optional. Sends your daily totals, targets and weigh-ins to a sheet in your own Google account. Foods stay on this phone.</p><p class="note"><b>Not connected here.</b> You're in ${copyName()}. Each copy of the app keeps its own log, so connect the one you log in.</p><p class="soft" style="margin-top:10px"><a href="https://github.com/TY8698123/bulk-log/tree/main/google-sheet" style="color:inherit">How to set it up</a></p>
     <label>Web app link<input id="sl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label><p class="err" id="slErr" role="alert"></p><button class="go wide" data-act="sheetConnect">Connect</button>`;
   const when = s.last ? new Date(s.last).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet';
-  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected in ${copyName()}. Last sent: ${when}.${s.has ? ` It has your goal as <b>${n1(s.has.goal)} kg</b> and <b>${n0(s.has.kcal)} kcal</b> a day, and the widget catches up within about an hour.` : ''}</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div><button class="wide" style="margin-top:10px" data-act="sheetCopy">Copy the link for another copy of the app</button>`;
+  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected in ${copyName()}. Last sent: ${when}.${s.has ? ` It has your goal as <b>${n1(s.has.goal)} kg</b> and <b>${n0(s.has.kcal)} kcal</b> a day, and the widget catches up within about an hour.` : ''}</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div><button class="wide" style="margin-top:10px" data-act="sheetCopy">Copy the link for another copy of the app</button><p class="soft" style="margin-top:12px">AI lookup runs through the same script. <a href="${GUIDE}" target="_blank" rel="noopener" style="color:inherit">How to turn it on</a></p>`;
 }
 
 /* ---------- first run and body form ---------- */
@@ -259,7 +262,7 @@ const head = t => `<div class="head"><h2>${esc(t)}</h2><button class="x" data-ac
 function addSheet(mode = 'log', slot) {
   ctx = { mode, slot };
   sheet(`${head(mode === 'fav' ? 'Choose a favourite' : mode === 'ing' ? 'Add an ingredient' : mode === 'swap' ? 'Swap ' + S.routine.find(r => r.id === slot).label.toLowerCase() : 'Add food')}
-    <input id="q" type="search" placeholder="Brand or food name" aria-label="Search food" autocomplete="off" style="margin:0">
+    <input id="q" type="search" placeholder="What did you eat?" aria-label="Type a food or a whole meal" enterkeyhint="search" autocomplete="off" style="margin:0"><div id="askai" style="margin-top:12px"></div>
     <div class="tools"><button data-act="scan" data-keep="1">Scan</button><button data-act="newFood" data-keep="1">New food</button>${mode === 'ing' ? '<button data-act="recBack">Back to recipe</button>' : '<button data-act="newRecipe" data-keep="1">New recipe</button>'}${mode === 'log' ? '<button data-act="quick">Quick add</button>' : ''}</div><ul id="hits"></ul>`);
   showHits();
 }
@@ -274,8 +277,9 @@ function showHits() {
   }
   // A recipe is made of plain foods, so built-in meals and other recipes are left out.
   if (ctx.mode === 'ing') list = list.filter(r => !r.items);
+  $('#askai').innerHTML = q ? `<button class="go wide" data-act="ai">Ask AI about “${esc(q)}”</button>` : `<p class="soft">Type it the way you'd say it, such as “2 eggs, toast and a latte”, and AI works out the numbers.</p>`;
   $('#hits').innerHTML = list.map(r => `<li class="li"><button class="item" data-act="pick" data-id="${esc(r.id)}"><span class="grow"><b>${esc(r.name)}</b><small>${esc(r.serving)}, ${r.est ? 'about ' : ''}${macros(r)}</small></span></button>${ctx.mode === 'log' ? `<button class="plus" data-act="quickLog" data-id="${esc(r.id)}" aria-label="Log one ${esc(r.name)}">+</button>` : ''}</li>`).join('')
-    + (q ? `<li style="padding:12px 0">${list.length ? '' : '<p class="soft" style="margin-bottom:10px">Nothing saved under that name yet.</p>'}<button class="go wide" data-act="online">Search online for “${esc(q)}”</button></li>` : '');
+    + (q ? `<li style="padding:12px 0"><button class="wide" data-act="online">Search packaged foods by brand</button></li>` : '');
 }
 
 function portion(id, opts = {}) {
@@ -289,8 +293,8 @@ function portionBody(r, q, mode, e) {
     <div class="step"><button data-act="q" data-n="-0.5" aria-label="Less">−</button><input id="pq" inputmode="decimal" aria-label="Servings" value="${n1(q)}"><button data-act="q" data-n="0.5" aria-label="More">+</button></div>
     ${r.g ? `<label>Or by weight, g or ml<input id="pg" inputmode="decimal" value="${n1(r.g * q)}"></label>` : ''}${e ? `<label>Time<input id="pt" type="time" value="${clock(e.h)}"></label>` : ''}
     <div class="sum num" id="sum"></div>
-    <button class="go wide" data-act="${mode === 'fav' ? 'saveFav' : mode === 'ing' ? 'recPut' : mode === 'swap' ? 'saveSwap' : e ? 'saveEntry' : 'logPortion'}">${mode === 'fav' ? 'Save favourite' : mode === 'ing' ? 'Add to recipe' : mode === 'swap' ? 'Use this' : e ? 'Save' : 'Log it'}</button>
-    ${mode === 'log' ? `<div class="row" style="margin-top:10px">${ctx.id ? '<button class="grow" data-act="toFav">Save as favourite</button>' : ''}${e ? '<button class="grow" data-act="delEntry">Delete</button>' : ''}</div>` : ''}${mode === 'swap' ? '' : `<button class="wide" style="margin-top:10px" data-act="editDetails">${r.items ? 'Edit ingredients' : 'Edit name and nutrition'}</button>`}`;
+    ${e ? '<div class="row"><button class="grow" data-act="delEntry">Delete</button><button class="go grow" data-act="saveEntry">Save</button></div>' : `<button class="go wide" data-act="${mode === 'fav' ? 'saveFav' : mode === 'ing' ? 'recPut' : mode === 'swap' ? 'saveSwap' : 'logPortion'}">${mode === 'fav' ? 'Save favourite' : mode === 'ing' ? 'Add to recipe' : mode === 'swap' ? 'Use this' : 'Log it'}</button>`}
+    ${mode === 'log' && ctx.id ? '<button class="wide" style="margin-top:10px" data-act="toFav">Save as favourite</button>' : ''}${mode === 'swap' ? '' : `<button class="wide" style="margin-top:10px" data-act="editDetails">${r.items ? 'Edit ingredients' : 'Edit name and nutrition'}</button>`}`;
 }
 function showSum() { const q = num('#pq'), r = ctx.r, ok = q > 0; if ($('#sum')) $('#sum').innerHTML = ok ? `<b>${n0(r.kcal * q)} kcal</b>${n0(r.p * q)} g protein, ${n0(r.c * q)} g carbs, ${n0(r.f * q)} g fat` : 'Enter an amount.'; return ok ? q : null; }
 
@@ -302,7 +306,7 @@ function foodForm(o = {}) {
   sheet(`${head(f ? 'Edit food' : isG ? 'Your mass gainer' : 'New food')}${o.note ? `<p class="note" style="margin:0 0 4px">${esc(o.note)}</p>` : ''}
     ${isG && !f && !o.code ? '<button class="wide" data-act="scan" data-keep="gainer">Scan the barcode instead</button>' : ''}
     <label>Brand and name<input id="fn" autocomplete="off" placeholder="Quaker quick oats" value="${esc(f?.name || o.name || (isG ? 'Mass gainer shake' : ''))}"></label>
-    <button class="wide" style="margin-top:10px" data-act="find">Find nutrition online</button><div id="net" aria-live="polite"></div>
+    <div class="row" style="margin-top:10px"><button class="grow" data-act="fillAI">Fill in with AI</button><button class="grow" data-act="find">Search brands</button></div><div id="net" aria-live="polite"></div>
     ${f ? `<p class="soft" style="margin-top:16px">Numbers for one serving${f.g ? '' : f.serving ? ` (${esc(f.serving)})` : ''}.</p><div class="two"><label>Serving size, g or ml<input id="fg" inputmode="decimal" placeholder="Optional" value="${v(f.g || '')}"></label><label>Energy, kcal<input id="fk" inputmode="decimal" value="${v(f.kcal)}"></label>${nums}</div><button class="wide" id="fscale" style="margin-top:12px" data-act="scaleFood" hidden></button>`
     : `<div class="two"><label>Label numbers are<select id="fb"><option value="serving">Per serving</option><option value="100" ${p ? 'selected' : ''}>Per 100 g or ml</option></select></label><label>Energy in<select id="fu"><option>kcal</option><option>kJ</option></select></label>
     <label id="fgl">Serving on label, g<input id="fg" inputmode="decimal"></label><label>${isG ? 'You take, g' : 'You eat, g'}<input id="fa" inputmode="decimal" value="${v(p ? o.g : '')}"></label>
@@ -342,8 +346,48 @@ function useHit(h) {
   const k = edit ? num('#fg') / 100 : 1;
   for (const [id, key] of [['#fk', 'kcal'], ['#fp', 'p'], ['#fc', 'c'], ['#ff', 'f']]) put(id, h.per100[key] === null ? null : h.per100[key] * k);
   ctx.form.found = h.code;
-  $('#net').innerHTML = `<p class="note">Filled in from “${esc(L.fullName(h))}” (${esc(h.from)}). Check it against the pack and change anything that's off.</p>`;
+  $('#net').innerHTML = `<p class="note">Filled in from “${esc(L.fullName(h))}” (${esc(h.from)}). ${h.code ? 'Check it against the pack and change' : 'Change'} anything that's off.</p>`;
   formSum();
+}
+
+/* ---------- AI estimates ---------- */
+let guess = null; // what the AI suggested, while it is being checked
+const GUIDE = 'https://github.com/TY8698123/bulk-log/tree/main/google-sheet#add-ai-food-lookup';
+const setupHelp = s => s === 'sheet' ? '<button class="go wide" style="margin-top:12px" data-act="goSheet">Connect it in Settings</button>' : s ? `<p style="margin-top:12px"><a href="${GUIDE}" target="_blank" rel="noopener" style="color:inherit;font-weight:650">How to turn on AI lookup</a></p>` : '';
+async function askAI(q) {
+  const keep = { mode: ctx.mode, slot: ctx.slot }, turn = ++asking; if (!q) return;
+  sheet(`${head('Working it out')}<div id="wait" aria-live="polite"><p><b>${esc(q)}</b></p><p class="soft" style="margin-top:6px">AI is estimating the portion and nutrition. This usually takes a few seconds.</p></div>`);
+  const box = $('#wait'), r = await estimate(q);
+  if (turn !== asking || !box.isConnected || !$('#sheet').open) return;
+  ctx = keep; guess = { q, ...r };
+  if (r.items) return guessSheet();
+  sheet(`${head(r.setup ? 'AI lookup is not set up' : 'No estimate this time')}<p>${esc(r.error)}</p>${setupHelp(r.setup)}${r.setup ? '' : `<label>What did you eat?<input id="aq" autocomplete="off" value="${esc(q)}"></label><button class="go wide" style="margin-top:12px" data-act="aiAgain">Ask again</button>`}
+    <div class="row" style="margin-top:10px"><button class="grow" data-act="aiBrand">Search brands</button><button class="grow" data-act="aiForm">Type it in</button></div>`);
+}
+function guessSheet() {
+  const m = ctx.mode;
+  sheet(`${head('Check the estimate')}<label style="margin-top:0">What you had<input id="aq" autocomplete="off" enterkeyhint="search" value="${esc(guess.q)}"></label><button class="wide" id="aagain" style="margin-top:10px" data-act="aiAgain" hidden>Ask again</button>
+    <ul style="margin-top:10px">${guess.items.map((i, n) => `<li class="li"><span class="item"><span class="grow"><b>${esc(i.name)}</b><small>${esc(i.serving)}</small><small id="ak${n}" class="num" style="display:block"></small></span></span><input class="amt" data-ai="${n}" inputmode="decimal" aria-label="Amount of ${esc(i.name)}" value="${n1(i.g ? i.g * i.q : i.q)}"><span class="unit">${i.g ? (/\bml\b/.test(i.serving) ? 'ml' : 'g') : '×'}</span><button class="plus del" data-act="aiDel" data-i="${n}" aria-label="Remove ${esc(i.name)}">✕</button></li>`).join('')}</ul>
+    ${guess.note ? `<p class="note">${esc(guess.note)}</p>` : ''}<div class="sum num" id="asum"></div>
+    ${m === 'log' ? '<label class="check" style="margin:0 0 14px"><input type="checkbox" id="akeep">Save as a favourite too</label>' : ''}<p class="err" id="err" role="alert"></p>
+    <button class="go wide" data-act="aiDone">${m === 'fav' ? 'Save favourite' : m === 'ing' ? 'Add to recipe' : m === 'swap' ? 'Use this' : 'Log it'}</button><p class="soft" style="margin-top:10px">An estimate, not a label. Change any amount that looks wrong.</p>`);
+  guessSum();
+}
+function guessSum() {
+  const t = { kcal: 0, p: 0, c: 0, f: 0 };
+  guess.items.forEach((i, n) => { for (const k in t) t[k] += i.u[k] * i.q; $('#ak' + n).textContent = macros({ kcal: i.u.kcal * i.q, p: i.u.p * i.q }); });
+  $('#asum').innerHTML = `<b>${n0(t.kcal)} kcal</b>${n0(t.p)} g protein, ${n0(t.c)} g carbs, ${n0(t.f)} g fat`;
+}
+// The food form takes one food, so several are added together.
+async function fillAI() {
+  const q = $('#fn').value.trim(), box = $('#net'), turn = ++asking; if (!q) return void (box.innerHTML = '<p class="err">Type the food first.</p>');
+  $('#fn').blur(); box.innerHTML = '<p class="soft" style="margin-top:12px">AI is working it out. This usually takes a few seconds.</p>';
+  const r = await estimate(q);
+  if (turn !== asking || !box.isConnected) return;
+  if (!r.items) return void (box.innerHTML = `<p class="err" style="margin-top:12px">${esc(r.error)}</p>${setupHelp(r.setup)}`);
+  const f = L.aiFood(r.items, '', q), g = f.g || r.items.reduce((s, i) => s + i.g, 0) || 100;
+  useHit({ name: q, brand: '', from: 'AI estimate', code: '', g, per100: { kcal: f.kcal * 100 / g, p: f.p * 100 / g, c: f.c * 100 / g, f: f.f * 100 / g } });
+  if (r.note) $('#net').insertAdjacentHTML('beforeend', `<p class="soft" style="margin-top:8px">${esc(r.note)}</p>`);
 }
 
 /* ---------- recipes ---------- */
@@ -417,8 +461,8 @@ const act = {
   routine(d) { const r = S.routine.find(x => x.id === d.id), day = dayOf(view), had = day.log.filter(e => e.slot === r.id); if (had.length) { const old = day.log; day.log = old.filter(e => e.slot !== r.id); save(); toast(`Removed ${r.label.toLowerCase()}`, () => { day.log = old; }); } else log(L.resolve(r.ref, S), r.q, { slot: r.id }); render(); },
   swap(d) { addSheet('swap', d.id); }, saveSwap() { const q = showSum(); if (!q) return; Object.assign(S.routine.find(r => r.id === ctx.slot), { ref: ctx.id, q }); save(); closeSheet(); render(); },
   water(d) { addWater(+d.n); },
-  waterMore() { const w = S.days[view]?.water || []; sheet(`${head('Water')}<label>Amount, ml<input id="wm" inputmode="numeric" value="330"></label><button class="go wide" style="margin-top:14px" data-act="waterSave">Add</button>${w.length ? '<button class="wide" style="margin-top:10px" data-act="waterUndo">Remove last drink, ' + w[w.length - 1] + ' ml</button>' : ''}<p class="soft" style="margin-top:14px">Small appetite? Drink between meals rather than right before them, so water doesn't take up the room.</p>`); },
-  waterSave() { const m = Math.round(num('#wm')); if (m > 0 && m <= 3000) { closeSheet(); addWater(m); } }, waterUndo() { dayOf(view).water.pop(); save(); closeSheet(); render(); },
+  waterMore() { const w = S.days[view]?.water || []; sheet(`${head('Water')}<label>Amount, ml<input id="wm" inputmode="numeric" value="330"></label><button class="go wide" style="margin-top:14px" data-act="waterSave">Add</button>${w.length ? `<h3 style="margin-top:20px">Logged ${view === today() ? 'today' : 'this day'}</h3><ul>${w.map((m, i) => `<li class="li"><span class="item"><b class="num">${n0(m)} ml</b></span><button class="plus del" data-act="waterDel" data-i="${i}" aria-label="Delete ${n0(m)} ml">✕</button></li>`).join('')}</ul>` : ''}<p class="soft" style="margin-top:14px">Small appetite? Drink between meals rather than right before them, so water doesn't take up the room.</p>`); },
+  waterSave() { const m = Math.round(num('#wm')); if (m > 0 && m <= 3000) { closeSheet(); addWater(m); } }, waterDel(d) { dayOf(view).water.splice(+d.i, 1); save(); render(); act.waterMore(); },
   pick(d) { choose(d.id); }, quickLog(d) { log(L.resolve(d.id, S)); render(); },
   q(d) { const q = Math.max(0.5, (num('#pq') || 0) + +d.n); $('#pq').value = n1(q); if ($('#pg')) $('#pg').value = n1(q * ctx.r.g); showSum(); },
   logPortion() { const q = showSum(); if (!q) return; closeSheet(); log(ctx.r, q); render(); },
@@ -426,9 +470,10 @@ const act = {
   saveFav() { const q = showSum(); if (!q) return; const f = { id: ctx.id, q }; if (ctx.favI !== undefined) S.favs[ctx.favI] = f; else if (!S.favs.some(x => x.id === f.id && x.q === f.q)) S.favs.push(f); save(); closeSheet(); render(); toast('Saved to your favourites'); },
   editFavs() { sheet(`${head('Favourites')}<ul>${S.favs.map((f, i) => { const r = item(f.id, f.q); return `<li class="li"><button class="item" data-act="${r ? 'favQty' : 'gainer'}" data-i="${i}"><span class="grow"><b>${r ? qty(f.q) + esc(r.name) : 'Mass gainer, not set up'}</b><small>${r ? macros(r) : 'Tap to set up'}</small></span></button><button class="plus" data-act="favUp" data-i="${i}" aria-label="Move up" ${i ? '' : 'disabled'}>↑</button><button class="plus" data-act="favDel" data-i="${i}" aria-label="Remove">✕</button></li>`; }).join('')}</ul><button class="go wide" style="margin-top:12px" data-act="add" data-mode="fav">Add a favourite</button>`); },
   favQty(d) { const f = S.favs[+d.i]; portion(f.id, { mode: 'fav', q: f.q, favI: +d.i }); }, favUp(d) { const i = +d.i, [f] = S.favs.splice(i, 1); S.favs.splice(i - 1, 0, f); save(); render(); act.editFavs(); }, favDel(d) { S.favs.splice(+d.i, 1); save(); render(); act.editFavs(); },
-  entry(d) { const e = S.days[view].log.find(x => x.id === d.id); ctx = { mode: 'log' }; if (L.resolve(e.ref, S)) portion(e.ref, { entry: e }); else { ctx = { mode: 'log', r: { name: e.name, serving: e.serving, ...e.u }, entry: e }; sheet(portionBody(ctx.r, e.q, 'log', e)); showSum(); } },
+  entry(d) { const e = S.days[view].log.find(x => x.id === d.id); ctx = { mode: 'log' }; if (L.resolve(e.ref, S)) portion(e.ref, { entry: e }); else { ctx = { mode: 'log', r: { name: e.name, serving: e.serving, g: e.g || 0, ...e.u }, entry: e }; sheet(portionBody(ctx.r, e.q, 'log', e)); showSum(); } },
   saveEntry() { const q = showSum(); if (!q) return; const e = ctx.entry, [h, m] = ($('#pt').value || clock(e.h)).split(':').map(Number); scale(e, q); e.h = h + m / 60; save(); closeSheet(); render(); },
-  delEntry() { const day = S.days[view], old = day.log; day.log = old.filter(e => e !== ctx.entry); save(); closeSheet(); toast(`Deleted ${ctx.entry.name}`, () => { day.log = old; }); render(); },
+  delEntry() { closeSheet(); act.dropEntry({ id: ctx.entry.id }); },
+  dropEntry(d) { const day = S.days[view], old = day.log, e = old.find(x => x.id === d.id); day.log = old.filter(x => x !== e); save(); toast(`Deleted ${e.name}`, () => { day.log = old; }); render(); },
   quick() { sheet(`${head('Quick calories')}<p class="soft">For when you just want a rough number in.</p><label>What was it?<input id="qn" autocomplete="off" placeholder="Optional"></label><div class="two"><label>Calories<input id="qk" inputmode="numeric"></label><label>Protein, g<input id="qp" inputmode="numeric" placeholder="0"></label></div><p class="err" id="err" role="alert"></p><button class="go wide" data-act="quickSave">Log it</button>`, '#qn'); },
   quickSave() { const k = num('#qk'), p = num('#qp') || 0; if (!(k > 0 && k <= 10000 && p >= 0 && p <= 1000)) return void ($('#err').textContent = 'Enter the calories as a number.'); const name = $('#qn').value.trim().slice(0, 80) || 'Quick calories'; closeSheet(); log({ name, kcal: k, p, c: 0, f: 0 }); render(); },
   copyDay() { const k = L.addDays(view, -1), l = S.days[k]?.log || []; sheet(`${head(nice(k))}${l.length ? `<ul>${l.map(e => `<li class="li"><span class="item"><span class="grow"><b>${qty(e.q)}${esc(e.name)}</b><small>${macros(e)}</small></span></span><button class="plus" data-act="copyOne" data-id="${esc(e.id)}" aria-label="Copy ${esc(e.name)}">+</button></li>`).join('')}</ul><button class="go wide" style="margin-top:12px" data-act="copyAll">Copy everything, ${n0(L.totals(S.days[k]).kcal)} kcal</button>` : '<p class="soft">Nothing was logged that day.</p>'}`); },
@@ -444,7 +489,19 @@ const act = {
       const c = own || { name: r.name, items: L.comboItems(id, S) }; return openRecipe({ ...c, entry: e }, back);
     }
     const f = id ? ix1(id) : null;
-    foodForm({ food: e ? { ...(f || {}), ...e.u, id: f ? id : '', name: e.name, serving: e.serving, g: f && e.serving === f.serving ? f.g : 0 } : f, entry: e, back: !e });
+    foodForm({ food: e ? { ...(f || {}), ...e.u, id: f ? id : '', name: e.name, serving: e.serving, g: !f ? e.g || 0 : e.serving === f.serving ? f.g : 0 } : f, entry: e, back: !e });
+  },
+  ai() { askAI($('#q').value.trim()); }, aiAgain() { askAI($('#aq').value.trim()); }, fillAI,
+  aiBrand() { foodForm({ name: guess.q }); find(); }, aiForm() { foodForm({ name: guess.q }); },
+  aiDel(d) { guess.items.splice(+d.i, 1); guess.items.length ? guessSheet() : addSheet(ctx.mode, ctx.slot); },
+  aiDone() {
+    const it = guess.items, m = ctx.mode; if (it.some(i => !(i.q > 0))) return void ($('#err').textContent = 'Every food needs an amount.');
+    if (m === 'ing') { draft.items.push(...it.map(i => L.ingredient({ ...i, ...i.u }, i.q, ''))); return recipeSheet(); }
+    const name = (guess.q[0].toUpperCase() + guess.q.slice(1)).slice(0, 80), keep = m !== 'log' || $('#akeep').checked;
+    if (!keep) { closeSheet(); logAll(it.map(i => ({ r: { name: i.name, serving: i.serving, ...i.u }, q: i.q, extra: { g: i.g } }))); return render(); }
+    const food = L.aiFood(it, (it.length > 1 ? 'r' : 'f') + uid(), name); keepFood(food);
+    if (m === 'swap') Object.assign(S.routine.find(r => r.id === ctx.slot), { ref: food.id, q: 1 }); else S.favs.push({ id: food.id, q: 1 });
+    closeSheet(); if (m === 'log') log(food); else { save(); toast(m === 'swap' ? 'Routine updated' : 'Saved to your favourites'); } render();
   },
   find, useHit(d) { useHit(ctx.hits[+d.i]); }, online() { const name = $('#q').value.trim(); foodForm({ name }); find(); },
   scaleFood() { const g = num('#fg'), k = g / ctx.baseG; for (const id of ['#fk', '#fp', '#fc', '#ff']) if (num(id) >= 0) $(id).value = n1(num(id) * k); ctx.baseG = g; formSum(); },
@@ -462,7 +519,7 @@ const act = {
   saveFood() {
     const r = readForm(), o = ctx.form; if (r.bad) return void ($('#err').textContent = r.bad);
     const isG = o.gainer || o.food?.id === 'gainer', id = isG ? 'gainer' : o.food?.id || 'f' + uid(), k = r.out, e = o.entry;
-    if (e && !o.food.id) { fixEntry(e, { ...k, name: r.name, serving: r.grams ? `${n1(r.grams)} g` : e.serving, shake: e.shake }); save(); closeSheet(); toast('Entry updated'); return render(); }
+    if (e && !o.food.id) { fixEntry(e, { ...k, name: r.name, serving: r.grams && r.grams !== e.g ? `${n1(r.grams)} g` : e.serving, shake: e.shake }); e.g = r.grams || 0; save(); closeSheet(); toast('Entry updated'); return render(); }
     const food = { place: isG ? 'home' : 'any', fill: k.kcal < 450 ? 1 : 2, rich: false, tags: isG ? 'breakfast snack drink shake gainer' : k.kcal >= 120 ? 'snack' : '', ...o.food, est: false, id, name: r.name, serving: o.food && r.grams === (o.food.g || 0) ? o.food.serving : r.grams ? `${n1(r.grams)} g` : '1 serving', g: r.grams || 0, kcal: k.kcal, p: k.p, c: k.c, f: k.f, shake: isG || !!o.food?.shake };
     if (isG) food.fill = 1;
     keepFood(food); if (e) fixEntry(e, food);
@@ -485,7 +542,7 @@ const act = {
     if (error) { b.disabled = false; b.textContent = 'Connect'; if ($('#slErr')) $('#slErr').innerHTML = `${esc(error)}${/^https:\/\/script\.google\.com\//.test(url) ? `<br><a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="color:inherit">Open the link to check it</a>` : ''}`; } else { refreshSheet(); toast('Connected. Your totals are in the sheet.'); }
   },
   async sheetSend() { const error = await Sheet.send(true); refreshSheet(); toast(error || 'The sheet is up to date'); },
-  goSheet() { act.tab({ id: 'settings' }); $('#sheetLink').scrollIntoView(); }, hideSheet() { try { localStorage.setItem(HIDE, '1'); } catch { /* shown again next time */ } refreshSheet(); },
+  goSheet() { if ($('#sheet').open) closeSheet(); act.tab({ id: 'settings' }); $('#sheetLink').scrollIntoView(); }, hideSheet() { try { localStorage.setItem(HIDE, '1'); } catch { /* shown again next time */ } refreshSheet(); },
   async sheetCopy() { try { await navigator.clipboard.writeText(Sheet.address()); toast('Link copied. Keep it to yourself.'); } catch { toast('Could not copy. You can find it in Apps Script, under Manage deployments.'); } },
   sheetOff() { Sheet.disconnect(); refreshSheet(); toast('Disconnected. The sheet keeps what it has.'); },
   async backup() {
@@ -502,13 +559,16 @@ function checkBackup(x) {
   const N = v => typeof v === 'number' && Number.isFinite(v), O = v => v && typeof v === 'object' && !Array.isArray(v), str = v => typeof v === 'string', K = k => /^\d{4}-\d\d-\d\d$/.test(k), m = e => ['kcal', 'p', 'c', 'f'].every(k => N(e[k])), all = (a, f) => Array.isArray(a) && a.every(v => O(v) && f(v));
   return O(x) && x.v === 1 && O(x.targets) && ['kcal', 'protein', 'water'].every(k => N(x.targets[k]) && x.targets[k] > 0) && O(x.plan) && ['goal', 'rate', 'start'].every(k => N(x.plan[k])) && O(x.body) && ['weight', 'height', 'age', 'sessions'].every(k => N(x.body[k]))
     && all(x.foods, f => str(f.id) && str(f.name) && m(f) && (f.items === undefined || (N(f.makes) && f.makes > 0 && all(f.items, i => str(i.ref) && str(i.name) && str(i.serving) && N(i.g) && N(i.q) && O(i.u) && m(i.u))))) && all(x.favs, f => str(f.id) && N(f.q)) && all(x.routine, r => str(r.id) && str(r.label) && str(r.ref) && N(r.q)) && ['r1', 'r2', 'r3'].every(i => x.routine.some(r => r.id === i))
-    && O(x.weights) && Object.entries(x.weights).every(([k, v]) => K(k) && N(v)) && O(x.barcodes) && O(x.days) && Object.entries(x.days).every(([k, d]) => K(k) && O(d) && all(d.log, e => str(e.id) && str(e.name) && N(e.h) && N(e.q) && O(e.u) && m(e) && m(e.u)) && Array.isArray(d.water) && d.water.every(N));
+    && O(x.weights) && Object.entries(x.weights).every(([k, v]) => K(k) && N(v)) && O(x.barcodes) && O(x.days) && Object.entries(x.days).every(([k, d]) => K(k) && O(d) && all(d.log, e => str(e.id) && str(e.name) && N(e.h) && N(e.q) && (e.g === undefined || N(e.g)) && O(e.u) && m(e) && m(e.u)) && Array.isArray(d.water) && d.water.every(N));
 }
 
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act[b.dataset.act]?.(b.dataset, b); else if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; if (e.target.id === 'q' || e.target.id === 'aq') { e.preventDefault(); askAI(e.target.value.trim()); } });
 document.addEventListener('input', e => {
   const id = e.target.id;
-  if (e.target.dataset.ri) { const i = draft.items[+e.target.dataset.ri], v = parseFloat(e.target.value.replace(',', '.')); i.q = v > 0 ? (i.g ? v / i.g : v) : 0; recipeSum(); }
+  if (e.target.dataset.ai) { const i = guess.items[+e.target.dataset.ai], v = parseFloat(e.target.value.replace(',', '.')); i.q = v > 0 ? (i.g ? v / i.g : v) : 0; guessSum(); }
+  else if (id === 'aq') { if ($('#aagain')) $('#aagain').hidden = !e.target.value.trim() || e.target.value.trim() === guess.q; }
+  else if (e.target.dataset.ri) { const i = draft.items[+e.target.dataset.ri], v = parseFloat(e.target.value.replace(',', '.')); i.q = v > 0 ? (i.g ? v / i.g : v) : 0; recipeSum(); }
   else if (id === 'rn') draft.name = e.target.value; else if (id === 'rm') { draft.makes = e.target.value; recipeSum(); }
   else if (id === 'q') showHits(); else if (id === 'pq') { if ($('#pg')) $('#pg').value = n1((num('#pq') || 0) * ctx.r.g); showSum(); }
   else if (id === 'pg') { $('#pq').value = Math.round(1000 * (num('#pg') || 0) / ctx.r.g) / 1000; showSum(); } else if (/^f[abcfgknpu]$/.test(id)) formSum(); else if (/^b[wghafsr]$/.test(id)) showCalc();

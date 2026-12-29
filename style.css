@@ -47,6 +47,7 @@ ul{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line)}li:fir
 .item{display:flex;width:100%;gap:12px;align-items:center;background:none;border-radius:0;padding:12px 0;text-align:left;font-weight:500;min-height:56px}
 .item b{display:block;font-weight:650;line-height:1.25}.item .val{text-align:right;white-space:nowrap}
 .li{display:flex;align-items:center;gap:10px}.li>.item{flex:1}.plus{flex:none;width:48px;padding:0;font-size:24px;line-height:1}
+.do{flex:none;color:var(--act);font-weight:650}.plus.del{width:44px;font-size:18px;color:var(--soft)}
 .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2.5px solid var(--line);display:grid;place-items:center;font-size:15px;font-weight:800}.tick.y{background:var(--yolk);border-color:var(--yolk);color:var(--yink)}
 .min{background:var(--card);border-radius:18px;padding:14px 16px;margin-top:14px}.min .row{margin-top:8px;gap:18px}.min .row span{display:flex;gap:8px;align-items:center}
 

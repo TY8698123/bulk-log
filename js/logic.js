@@ -96,7 +96,10 @@ function whenOf(f) {
 }
 
 export function search(q, state) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  // "2 boiled eggs" should find "Boiled egg": amounts, filler and plurals don't count.
+  const typed = q.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const core = typed.filter(w => !/^(\d.*|a|an|the|of|and|with|some|my|x|g|ml)$/.test(w)).map(w => w.length > 3 ? w.replace(/([^s])s$/, '$1') : w);
+  const words = core.length ? core : typed;
   const index = foodIndex(state);
   const all = new Set([...(state.foods || []).map(f => f.id), ...COMBOS.map(c => c.id), ...FOODS.map(f => f.id)]);
   const out = [];
@@ -304,6 +307,26 @@ export function looksOff({ kcal, p, c, f }) {
   const m = 4 * p + 4 * c + 9 * f;
   if (kcal <= 0) return m > 20;
   return 4 * p > kcal * 1.25 || (c > 0 && f > 0 && Math.abs(m - kcal) > Math.max(40, kcal * 0.3));
+}
+
+/* ---------- AI estimates ---------- */
+
+// The script's answer -> foods ready to log. An AI can return anything, so odd
+// rows are dropped rather than trusted. u holds the numbers for the whole amount.
+export function aiFoods(out) {
+  const ok = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
+  return (Array.isArray(out?.items) ? out.items : []).filter(i => i && text(i.name) && ok(i.kcal, 6000) && ok(i.protein, 500) && ok(i.carbs, 1000) && ok(i.fat, 500)).slice(0, 12).map(i => {
+    const g = ok(i.amount, 5000) ? Math.round(i.amount) : 0, size = g ? `${g} ${i.unit === 'ml' ? 'ml' : 'g'}` : '', portion = text(i.portion);
+    return { name: text(i.name), serving: portion && size && !portion.includes(size) ? `${portion}, ${size}` : portion || size || '1 serving', g, q: 1, u: { kcal: i.kcal, p: i.protein, c: i.carbs, f: i.fat } };
+  });
+}
+
+// What was typed, as one food that can be saved: a plain food, or a recipe of several.
+export function aiFood(items, id, name) {
+  const base = { id, place: 'any', rich: false, est: true };
+  if (items.length > 1) { const r = recount({ ...base, name, makes: 1, items: items.map(i => ingredient({ ...i, ...i.u }, i.q, '')) }, new Map()); return { ...r, fill: r.kcal < 450 ? 1 : 2, tags: r.kcal >= 450 ? 'breakfast meal' : 'breakfast snack' }; }
+  const [i] = items, k = i.u.kcal * i.q, g = Math.round(i.g * i.q);
+  return { ...base, name: i.name, serving: i.q === 1 ? i.serving : g ? `${g} ${/\bml\b/.test(i.serving) ? 'ml' : 'g'}` : `${r1(i.q)} × ${i.serving}`, g, kcal: k, p: i.u.p * i.q, c: i.u.c * i.q, f: i.u.f * i.q, shake: false, fill: k < 450 ? 1 : 2, tags: k >= 450 ? 'meal' : k >= 120 ? 'snack' : '' };
 }
 
 /* ---------- google sheet ---------- */

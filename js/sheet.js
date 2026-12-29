@@ -42,6 +42,17 @@ async function explain(url) {
   return "Google answered, but didn't let the app in. Usually Who has access isn't set to Anyone, or the script wasn't authorized.";
 }
 
+// One question to the script, such as an AI estimate. Never throws.
+export async function ask(payload, ms = 60000) {
+  if (!link) return { error: 'none' };
+  const url = link.url, ab = new AbortController(), limit = setTimeout(() => ab.abort(), ms);
+  try {
+    const r = await fetch(url, { method: 'POST', body: JSON.stringify({ v: 1, ...payload }), credentials: 'omit', signal: ab.signal });
+    try { return { out: JSON.parse(await r.text()) }; } catch { return { error: ab.signal.aborted ? 'That took too long. Try again.' : 'Google answered, but not with the script. Check its deployment.' }; }
+  } catch { return { error: ab.signal.aborted ? 'That took too long. Try again.' : await explain(url) }; }
+  finally { clearTimeout(limit); }
+}
+
 // Only days that differ from what the sheet last confirmed are sent, so a
 // failed or repeated send is harmless. all: send today again even if unchanged.
 export async function send(all) {

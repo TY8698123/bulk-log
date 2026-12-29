@@ -12,7 +12,7 @@ There is no account and no server. Everything you log stays in the browser on yo
 
 ## Change it
 
-There is no build step. Built-in foods and combinations are in `js/foods.js`, calculations in `js/logic.js`, online food search in `js/find.js`, screens in `js/app.js`. Change `VERSION` in `sw.js` and `js/app.js` with every release, or phones keep the old copy.
+There is no build step. Built-in foods and combinations are in `js/foods.js`, calculations in `js/logic.js`, online food search in `js/find.js`, AI estimates in `js/ai.js` (through `google-sheet/Code.gs`), screens in `js/app.js`. Change `VERSION` in `sw.js` and `js/app.js` with every release, or phones keep the old copy.
 
     npm start   # http://localhost:8080
     npm test
