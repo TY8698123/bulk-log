@@ -319,20 +319,23 @@ export function mealFood(items, id, name) {
   return { ...base, name: i.name, serving: i.q === 1 ? i.serving : g ? `${g} ${/\bml\b/.test(i.serving) ? 'ml' : 'g'}` : `${r1(i.q)} × ${i.serving}`, g, kcal: k, p: i.u.p * i.q, c: i.u.c * i.q, f: i.u.f * i.q, shake: false, fill: k < 450 ? 1 : 2, tags: k >= 450 ? 'meal' : k >= 120 ? 'snack' : '' };
 }
 
-/* ---------- the drawn figure ---------- */
+/* ---------- the week at a glance ---------- */
 
-// Half a body outline, [x from the middle, y], leaner then more muscular, in a 100 x 200 box.
-const HALF = [[5, 31, 6.6, 30.5], [6, 36.5, 8.6, 35.5], [12.5, 40, 15.5, 38.8], [19, 43.5, 24.5, 42.5], [23, 52, 31.5, 52], [24, 66, 33.5, 66], [24.6, 79, 32, 80], [27.4, 90, 36, 91], [28, 104, 34.4, 105], [29.4, 112, 35.6, 113], [27.4, 118, 33, 119], [25, 113, 30, 114], [25, 104, 29.8, 105], [22.4, 91, 27.4, 92], [20.6, 80, 25, 81], [18.6, 67, 23.2, 68], [17, 57, 21.6, 58], [16.6, 66, 21.4, 67], [14.2, 84, 16.4, 84], [15.8, 100, 17.4, 100], [18.4, 116, 22.4, 118], [15.4, 145, 17.2, 145], [15.8, 159, 19, 158], [11.6, 184, 12, 184], [14.6, 192, 15, 192], [11, 195, 11.4, 195], [6.4, 192, 6.4, 192], [6.6, 184, 6.4, 184], [6, 160, 5, 159], [5.6, 146, 5.2, 146], [2.4, 118, 1.6, 120]];
-// t: 0 at the starting weight, 1 at the goal. One closed line as [cmd, x, y, ...] with x and y from 0 to 1.
-export function figure(t) {
-  const k = Math.max(0, Math.min(1, t)), half = HALF.map(([a, b, c, d]) => [a + (c - a) * k, b + (d - b) * k]);
-  const pts = [...half.map(([x, y]) => [50 + x, y]), [50, 108], ...half.map(([x, y]) => [50 - x, y]).reverse()], n = pts.length, at = i => pts[(i + n) % n], r = v => Math.round(v * 1e4) / 1e4;
-  const out = [['M', r(pts[0][0] / 100), r(pts[0][1] / 200)]];
-  for (let i = 0; i < n; i++) {
-    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], s = 6.5;
-    out.push(['C', r((b[0] + (c[0] - a[0]) / s) / 100), r((b[1] + (c[1] - a[1]) / s) / 200), r((c[0] - (d[0] - b[0]) / s) / 100), r((c[1] - (d[1] - b[1]) / s) / 200), r(c[0] / 100), r(c[1] / 200)]);
-  }
-  return [...out, ['Z']];
+// Everything that builds weight, for 7 days: share of the target, and whether the
+// day counts (90% or more, like a full calorie day).
+export function weekGrid(state, end) {
+  const T = state.targets, m = macroTargets(T), days = week(state, end, T).days;
+  return [['kcal', 'Calories', 'kcal', T.kcal], ['p', 'Protein', 'g', T.protein], ['c', 'Carbs', 'g', m.carbs], ['f', 'Fat', 'g', m.fat], ['water', 'Water', 'ml', T.water]].map(([key, name, unit, goal]) => {
+    const cells = days.map(d => { const share = goal > 0 ? d[key] / goal : 0; return { day: d.key, v: d[key], share: Math.min(1, share), hit: share >= 0.9 }; });
+    const on = cells.filter(c => c.v > 0); // today is still running, so it is left out of the average once there are other days
+    const past = on.filter(c => c.day !== end), use = past.length ? past : on;
+    return { key, name, unit, goal, cells, hits: cells.filter(c => c.hit).length, avg: use.length ? use.reduce((s, c) => s + c.v, 0) / use.length : null };
+  });
+}
+// Gain in each of the last n weeks: this week's average weight against the week before.
+export function weeklyGain(weights, end, n = 6) {
+  const avg = i => { const a = Object.entries(weights || {}).filter(([k]) => { const x = daysBetween(k, end); return x >= 7 * i && x < 7 * i + 7; }).map(([, kg]) => kg); return a.length ? a.reduce((s, v) => s + v, 0) / a.length : null; };
+  return Array.from({ length: n }, (_, j) => { const i = n - 1 - j, a = avg(i), b = avg(i + 1); return { from: addDays(end, -7 * i - 6), to: addDays(end, -7 * i), kg: a === null || b === null ? null : a - b }; });
 }
 
 /* ---------- google sheet ---------- */

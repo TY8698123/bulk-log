@@ -64,7 +64,7 @@ function scale(e, q) { e.q = q; for (const k of ['kcal', 'p', 'c', 'f']) e[k] = 
 
 /* ---------- today ---------- */
 function drawToday() {
-  const isToday = view === today(), day = S.days[view], t = L.totals(day), T = S.targets, h = hourNow();
+  const isToday = view === today(), day = S.days[view], t = L.totals(day), T = S.targets, mt = L.macroTargets(T), h = hourNow();
   const left = T.kcal - t.kcal, pct = Math.min(100, 100 * t.kcal / T.kcal), pc = L.pace(t.kcal, T.kcal, h), mark = 100 * L.expectedShare(h);
   const pLeft = T.protein - t.p, log = [...(day?.log || [])].sort((a, b) => a.h - b.h);
   return `
@@ -75,7 +75,7 @@ function drawToday() {
     <div class="big num">${n0(Math.abs(left))}</div>
     <h1>${left > 0 ? 'kcal to go' : 'kcal over target'}</h1>
     <p class="sub num">${n0(t.kcal)} of ${n0(T.kcal)} eaten</p>
-    <div class="pbar"><div class="num"><span>Protein</span><span>${n0(t.p)} of ${n0(T.protein)} g</span></div><div class="bar"><i style="width:${Math.min(100, 100 * t.p / T.protein)}%"></i></div></div>
+    <div class="pbars num">${[['Protein', t.p, T.protein, 'g'], ['Carbs', t.c, mt.carbs, 'g'], ['Fat', t.f, mt.fat, 'g'], ['Water', t.water, T.water, 'ml']].map(([name, v, goal, u]) => `<div class="pbar"><div><b>${name}</b><span>${n0(v)} / ${n0(goal)} ${u}</span></div><div class="bar"><i style="width:${Math.min(100, 100 * v / goal)}%"></i></div></div>`).join('')}</div>
   </header>
   <div id="syncNote">${isToday ? syncNote() : ''}</div>
   ${isToday ? drawNext(day, pc, h) : ''}
@@ -135,29 +135,34 @@ function drawProgress() {
     ontrack: ['On track', 'Your weight is rising at a good pace. Keep the same calories.']
   }[c.type];
   return `
+  <div id="hero">${drawHero()}</div>
   <header class="goal"><h1>Weight goal</h1><div class="kg num">${n1(now)} <small>kg now</small></div>
     <div class="bar" style="margin-top:16px"><i style="width:${pct}%"></i></div><div class="ends num"><span>Started ${n1(P.start)} kg</span><b>Goal ${n1(P.goal)} kg</b></div>
     <p style="margin-top:12px">${done ? 'Goal reached.' : `${n1(P.goal - now)} kg to go. ${real ? 'At your current pace' : 'At your planned pace'}, about ${weeks < 104 ? nice(L.addDays(k, weeks * 7), { month: 'long', year: 'numeric' }) : 'two years or more'}.`}</p></header>
   <section><div class="head"><h2>${S.weights[k] ? "Today's weigh-in" : 'Weigh in'}</h2></div><div class="step" style="margin:0"><button data-act="kg" data-n="-0.1" aria-label="0.1 kg less">−</button><input id="kg" inputmode="decimal" aria-label="Weight in kg" value="${n1(S.weights[k] ?? tr?.latest.kg ?? P.start)}"><button data-act="kg" data-n="0.1" aria-label="0.1 kg more">+</button><button class="go" style="width:auto;font-size:17px;padding:0 20px" data-act="saveKg">Save</button></div>
     <div class="note"><h3>${msg[0]}</h3><p class="soft">${msg[1]}</p>${c.by ? `<button class="go" style="margin-top:12px" data-act="adjust" data-n="${c.by}">Change target to ${n0(S.targets.kcal + c.by)}</button>` : ''}</div></section>
-  <section id="journey"><h2>Your journey</h2>${drawFigure(now)}<div id="shots"></div><input type="file" id="shotFile" accept="image/*" aria-label="Choose a photo" tabindex="-1">
-    <p class="soft" style="margin-top:10px">Photos stay in this app on this phone. They are never sent anywhere and aren't in backups, so keep the originals in Photos.</p></section>
+  <section><h2>Your week</h2><small>Each box fills up toward that day's target. A tick means you got there.</small>${drawGrid(k)}
+    <div class="stats num" style="margin-top:18px"><div><b>${w.full} of 7</b><small>days on your calorie target</small></div><div><b>${bf} of 7</b><small>mornings with a real breakfast</small></div></div></section>
+  <section><h2>Weight gained each week</h2><div class="chart" data-chart="gain"></div></section>
   <section><h2>Weight</h2><div class="chart" data-chart="weight"></div></section>
-  <section><h2>Last 7 days</h2><small>Daily averages, counting only days with food logged.</small><div class="stats num" style="margin-top:14px">
-    <div><b>${w.logged ? n0(w.kcal) : '–'}</b><small>kcal, target ${n0(S.targets.kcal)}</small></div><div><b>${w.logged ? n0(w.p) + ' g' : '–'}</b><small>protein, target ${n0(S.targets.protein)} g</small></div>
-    <div><b>${w.full} full, ${w.minimum} min</b><small>days on target, and days that met the minimum</small></div><div><b>${bf} of 7</b><small>mornings with a real breakfast</small></div></div></section>
-  <section><h2>Calories</h2><div class="chart" data-chart="kcal"></div></section>
-  <section><h2>Protein</h2><div class="chart" data-chart="p"></div></section>
-  <section><h2>Water</h2><div class="chart" data-chart="water"></div>
-    <details><summary>Show the numbers</summary><table class="num"><tr><th>Day</th><th>kcal</th><th>Protein</th><th>Water</th><th>kg</th></tr>${L.week(S, k, S.targets, 14).days.reverse().map(d => `<tr><td>${nice(d.key, { day: 'numeric', month: 'short' })}</td><td>${d.logged ? n0(d.kcal) : '–'}</td><td>${d.logged ? n0(d.p) + ' g' : '–'}</td><td>${d.water ? n0(d.water) : '–'}</td><td>${S.weights[d.key] ?? '–'}</td></tr>`).join('')}</table></details></section>`;
+  <section id="journey"><h2>Progress photos</h2><div id="shots" style="margin-top:12px"></div><input type="file" id="shotFile" accept="image/*" aria-label="Choose a photo" tabindex="-1">
+    <p class="soft" style="margin-top:10px">Photos stay in this app on this phone. They are never sent anywhere and aren't in backups, so keep the originals in Photos.</p></section>
+  <section><h2>Last 14 days</h2><div class="chips" style="margin-bottom:12px">${Object.entries(CH).map(([id, c]) => `<button data-act="chart" data-id="${id}" class="${id === chart ? 'on' : ''}" aria-pressed="${id === chart}">${c[3]}</button>`).join('')}</div><div class="chart" data-chart="${chart}"></div>
+    <details><summary>Show the numbers</summary><p class="soft">Protein, carbs and fat in g, water in ml.</p><table class="num"><tr><th>Day</th><th>kcal</th><th>Protein</th><th>Carbs</th><th>Fat</th><th>Water</th><th>kg</th></tr>${L.week(S, k, S.targets, 14).days.reverse().map(d => `<tr><td>${nice(d.key, { day: 'numeric', month: 'short' })}</td><td>${d.logged ? n0(d.kcal) : '–'}</td><td>${d.logged ? n0(d.p) : '–'}</td><td>${d.logged ? n0(d.c) : '–'}</td><td>${d.logged ? n0(d.f) : '–'}</td><td>${d.water ? n0(d.water) : '–'}</td><td>${S.weights[d.key] ?? '–'}</td></tr>`).join('')}</table></details></section>`;
 }
 
-const CH = { kcal: ['--kcal', 'kcal', 'kcal'], p: ['--prot', 'g', 'protein'], water: ['--water', 'ml', 'water'] };
+const CH = { kcal: ['--kcal', 'kcal', 'kcal', 'Calories'], p: ['--prot', 'g', 'protein', 'Protein'], c: ['--kcal', 'g', 'carbs', 'Carbs'], f: ['--kcal', 'g', 'fat', 'Fat'], water: ['--water', 'ml', 'water', 'Water'] };
+// Every nutrient that matters, one row each: 7 days as boxes that fill up.
+function drawGrid(k) {
+  const rows = L.weekGrid(S, k);
+  return `<div class="grid num"><div><span></span>${rows[0].cells.map((c, i) => `<b class="${i === 6 ? 'now' : ''}">${nice(c.day, { weekday: 'narrow' })}</b>`).join('')}</div>${rows.map(r => `<div><span><b>${r.name}</b><small>${r.avg === null ? 'goal' : 'avg'} ${r.unit === 'ml' ? `${n1((r.avg ?? r.goal) / 1000)} L` : `${n0(r.avg ?? r.goal)}${r.unit === 'g' ? ' g' : ''}`}</small></span>${r.cells.map(c => `<button class="cell ${c.hit ? 'hit' : ''}" data-act="goDay" data-day="${c.day}" aria-label="${nice(c.day)}, ${r.name} ${n0(c.v)} of ${n0(r.goal)} ${r.unit}"><i style="height:${c.v > 0 ? Math.max(8, 100 * c.share) : 0}%"></i>${c.hit ? '<em>✓</em>' : ''}</button>`).join('')}</div>`).join('')}</div>`;
+}
+let chart = 'kcal'; // which nutrient the 14-day chart shows
 function drawCharts() {
-  document.querySelectorAll('[data-chart]').forEach(el => el.dataset.chart === 'weight' ? weightChart(el) : barChart(el, el.dataset.chart));
+  document.querySelectorAll('[data-chart]').forEach(el => el.dataset.chart === 'weight' ? weightChart(el) : el.dataset.chart === 'gain' ? gainChart(el) : barChart(el, el.dataset.chart));
 }
 function barChart(el, k) {
-  const [col, unit, word] = CH[k], target = S.targets[word], days = L.week(S, today(), S.targets, 14).days, W = el.clientWidth, H = 150, B = 22, top = 20;
+  const [col, unit, word] = CH[k], target = { ...L.macroTargets(S.targets), ...S.targets }[word], days = L.week(S, today(), S.targets, 14).days, W = el.clientWidth, H = 150, B = 22, top = 20;
   if (!days.some(d => d[k])) { el.innerHTML = `<p class="soft">Your ${word === 'kcal' ? 'calories' : word} will show here once you start logging.</p>`; return; }
   const max = Math.max(target * 1.1, ...days.map(d => d[k])), y = v => H - B - (H - B - top) * v / max, bw = W / days.length;
   const rest = `Target ${n0(target)} ${unit}. Tap a bar for its day.`;
@@ -165,6 +170,17 @@ function barChart(el, k) {
     ${days.map((d, i) => { const x = i * bw + 2, h = H - B - y(d[k]), w = Math.min(24, bw - 4), x0 = x + (bw - 4 - w) / 2, r = Math.min(4, h); return `${h > 0 ? `<path d="M${x0} ${H - B}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z" fill="var(${col})"/>` : ''}<text x="${i * bw + bw / 2}" y="${H - 5}" text-anchor="middle">${nice(d.key, { weekday: 'narrow' })}</text>`; }).join('')}
     <line x1="0" x2="${W}" y1="${y(target)}" y2="${y(target)}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/><line x1="0" x2="${W}" y1="${H - B}" y2="${H - B}" stroke="var(--line)"/></svg>`;
   hover(el, rest, x => { const d = days[Math.max(0, Math.min(13, Math.floor(x / bw)))]; return `${nice(d.key)}: ${d[k] ? `${n0(d[k])} ${unit}` : 'nothing logged'}`; });
+}
+// Up is good here, so a week that lost weight hangs below the line.
+function gainChart(el) {
+  const weeks = L.weeklyGain(S.weights, today()), rate = S.plan.rate, W = el.clientWidth, H = 170, B = 24, got = weeks.filter(w => w.kg !== null);
+  if (!got.length) { el.innerHTML = `<p class="soft">Weigh in this week and next, and each week's gain shows here against your plan of ${showQ(rate)} kg a week.</p>`; return; }
+  const hi = Math.max(rate * 1.5, ...got.map(w => w.kg)) * 1.1, lo = Math.min(0, ...got.map(w => w.kg)) * 1.25, Y = v => 18 + (H - B - 18 - (lo < 0 ? 18 : 0)) * (hi - v) / (hi - lo), bw = W / weeks.length, sign = v => `${v > 0.004 ? '+' : v < -0.004 ? '−' : ''}${showQ(Math.abs(v))}`;
+  const rest = `Dashed line: your plan, ${showQ(rate)} kg a week.`;
+  el.innerHTML = `<div class="read num">${rest}</div><svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Weight gained in each of the last ${weeks.length} weeks">
+    ${weeks.map((w, i) => { const x = i * bw + bw / 2; if (w.kg === null) return `<text x="${x}" y="${H - 5}" text-anchor="middle">${nice(w.to, { day: 'numeric', month: 'short' })}</text>`; const y = Math.min(Y(0), Y(w.kg)), h = Math.max(2, Math.abs(Y(0) - Y(w.kg))); return `<rect x="${x - 14}" y="${y}" width="28" height="${h}" rx="4" fill="var(--kcal)" ${w.kg < 0 ? 'opacity=".5"' : ''}/><text class="val" x="${x}" y="${w.kg < 0 ? y + h + 14 : y - 5}" text-anchor="middle">${sign(w.kg)}</text><text x="${x}" y="${H - 5}" text-anchor="middle">${i === weeks.length - 1 ? 'Now' : nice(w.to, { day: 'numeric', month: 'short' })}</text>`; }).join('')}
+    <line x1="0" x2="${W}" y1="${Y(rate)}" y2="${Y(rate)}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4"/><line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)"/></svg>`;
+  hover(el, rest, x => { const w = weeks[Math.max(0, Math.min(weeks.length - 1, Math.floor(x / bw)))]; return `${nice(w.from, { day: 'numeric', month: 'short' })} to ${nice(w.to, { day: 'numeric', month: 'short' })}: ${w.kg === null ? 'not enough weigh-ins' : sign(w.kg) + ' kg'}`; });
 }
 function weightChart(el) {
   const k = today(), all = Object.entries(S.weights).map(([d, kg]) => ({ d, kg, x: L.daysBetween(k, d) })).filter(p => p.x <= 0 && p.x > -90).sort((a, b) => a.x - b.x);
@@ -397,25 +413,26 @@ function fillIn() {
   useHit({ name: q, brand: '', from: `typical ${it.map(i => i.name).join(', ')}`, code: '', g, per100: { kcal: f.kcal * 100 / g, p: f.p * 100 / g, c: f.c * 100 / g, f: f.f * 100 / g } });
 }
 
-/* ---------- the journey: figure and photos ---------- */
-const pathOf = t => L.figure(t).map(([c, ...n]) => c + n.map((v, i) => Math.round(v * (i % 2 ? 200 : 100) * 100) / 100).join(' ')).join('');
-function drawFigure(now) {
-  const P = S.plan, span = P.goal - P.start, t = span > 0 ? Math.max(0, Math.min(1, (now - P.start) / span)) : 1, headAt = 'cx="50" cy="19" rx="8.2" ry="10.6"', gained = Math.max(0, now - P.start);
-  const next = Math.min(P.goal, P.start + (Math.floor(gained / 0.5 + 0.001) + 1) * 0.5);
-  return `<div class="fig"><svg viewBox="8 4 84 196" role="img" aria-label="A drawn figure, ${Math.round(t * 100)}% of the way to your goal shape"><path d="${pathOf(1)}" class="aim"/><ellipse ${headAt} class="me"/><path d="${pathOf(t)}" class="me"/></svg>
-    <div><p class="num"><b>${n1(gained)} kg</b> gained of ${n1(Math.max(0, span))}</p><p style="margin-top:10px">${now >= P.goal ? 'You filled the whole outline.' : `The figure fills out toward the dashed outline as you gain. Next step: <b class="num">${n1(next)} kg</b>.`}</p><p class="soft" style="margin-top:10px">A drawing, not a prediction. Training decides how much of it is muscle.</p></div></div>`;
+/* ---------- the goal photo and progress photos ---------- */
+// The goal photo turns from grey to colour, from the feet up, as the weight goes up. The photo itself is never changed.
+function drawHero() {
+  const P = S.plan, now = L.weightTrend(S.weights, today())?.kg ?? P.start, goal = shots.find(p => p.kind === 'goal'), span = P.goal - P.start, gained = Math.max(0, now - P.start), pct = span > 0 ? Math.min(100, 100 * gained / span) : 100;
+  if (!goal) return `<section class="nohero"><button data-act="addShot" data-kind="goal"><span>+</span><b>Add your goal photo</b><small>It goes large up here and fills with colour as you gain</small></button></section>`;
+  return `<button class="hero" data-act="shot" data-id="goal" aria-label="Your goal photo, ${Math.round(pct)}% in colour"><img class="grey" src="${srcOf(goal)}" alt=""><img src="${srcOf(goal)}" alt="" style="clip-path:inset(${100 - pct}% 0 0 0)">${pct > 0 && pct < 100 ? `<i style="bottom:${pct}%"></i>` : ''}
+    <span class="cap num"><b>${n1(gained)} of ${n1(Math.max(0, span))} kg gained</b><small>${pct >= 100 ? 'Full colour. You did it.' : 'The colour rises as you gain'}</small></span></button>`;
 }
-let shots = [], urls = new Map();
+let shots = [], noShots = false, urls = new Map();
 const srcOf = p => { if (!urls.has(p.id + p.day)) urls.set(p.id + p.day, URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' }))); return urls.get(p.id + p.day); };
 const caption = p => p.kind === 'goal' ? 'Goal picture' : `${nice(p.day, { day: 'numeric', month: 'short', year: 'numeric' })}${p.kg ? `, ${n1(p.kg)} kg` : ''}`;
 const shot = (p, label) => `<button class="shot" data-act="shot" data-id="${esc(p.id)}"><img src="${srcOf(p)}" alt="${esc(label)}"><b>${label}</b><small class="num">${p.kind === 'goal' ? `${n1(S.plan.goal)} kg` : caption(p)}</small></button>`;
 const empty = (label, kind, more) => `<button class="shot new" data-act="addShot" data-kind="${kind}"><span>+</span><b>${label}</b><small>${more}</small></button>`;
-async function drawShots() {
-  try { shots = await Photos.list(); } catch { const b = $('#shots'); if (b) b.innerHTML = '<p class="soft">Photos can\'t be stored in this browser.</p>'; return; }
-  const box = $('#shots'); if (!box) return; const me = shots.filter(p => p.kind === 'me'), goal = shots.find(p => p.kind === 'goal');
-  box.innerHTML = `<div class="shots">${me.length ? shot(me[0], 'Start') : empty('Start', 'me', 'Add a photo')}${me.length > 1 ? shot(me.at(-1), 'Latest') : empty('Now', 'me', me.length ? 'Add the next one' : 'Later')}${goal ? shot(goal, 'Goal') : empty('Goal', 'goal', 'Add a picture')}</div>
+function drawShots() {
+  const top = $('#hero'), box = $('#shots'); if (top) top.innerHTML = drawHero();
+  if (!box) return; const me = shots.filter(p => p.kind === 'me');
+  box.innerHTML = noShots ? '<p class="soft">Photos can\'t be stored in this browser.</p>' : `<div class="shots two">${me.length ? shot(me[0], 'Start') : empty('Start', 'me', 'Add a photo of today')}${me.length > 1 ? shot(me.at(-1), 'Latest') : empty('Latest', 'me', me.length ? 'Add the next one' : 'Add this one later')}</div>
     ${me.length > 1 ? `<div class="row" style="margin-top:10px"><button class="go grow" data-act="addShot" data-kind="me">Add a photo</button><button class="grow" data-act="allShots">See all ${me.length}</button></div>` : ''}`;
 }
+async function loadShots() { try { shots = await Photos.list(); noShots = false; } catch { noShots = true; } drawShots(); }
 
 /* ---------- recipes ---------- */
 let draft = null; // kept while an ingredient is being chosen, and if the sheet is closed by accident
@@ -479,6 +496,7 @@ function choose(id) { ['fav', 'swap', 'ing'].includes(ctx.mode) ? portion(id, { 
 
 /* ---------- actions ---------- */
 const act = {
+  chart(d) { chart = d.id; const y = scrollY; render(); scrollTo(0, y); }, goDay(d) { tab = 'today'; view = d.day; render(); scrollTo(0, 0); },
   tab(d) { tab = d.id; view = today(); render(); scrollTo(0, 0); },
   close: closeSheet,
   day(d) { const k = L.addDays(view, +d.n); if (k <= today()) { view = k; render(); } },
@@ -543,7 +561,7 @@ const act = {
   allShots() { const me = shots.filter(p => p.kind === 'me'); sheet(`${head('Your photos')}<div class="shots">${me.map(p => shot(p, `${n1(p.kg || 0)} kg`)).join('')}</div>`); },
   async delShot() {
     const p = ctx.shot; closeSheet(); try { await Photos.remove(p.id); } catch { return toast('Could not delete it. Try again.'); }
-    toast('Photo deleted', async () => { await Photos.put(p); drawShots(); }); drawShots();
+    toast('Photo deleted', async () => { await Photos.put(p); loadShots(); }); loadShots();
   },
   find, useHit(d) { useHit(ctx.hits[+d.i]); }, online() { const name = $('#q').value.trim(); foodForm({ name }); find(); },
   scaleFood() { const g = num('#fg'), k = g / ctx.baseG; for (const id of ['#fk', '#fp', '#fc', '#ff']) if (num(id) >= 0) $(id).value = n1(num(id) * k); ctx.baseG = g; formSum(); },
@@ -626,7 +644,7 @@ document.addEventListener('change', async e => {
     const kind = ctx.kind; e.target.value = ''; closeSheet();
     try { const p = await Photos.add(file, kind, today(), kind === 'me' ? L.weightTrend(S.weights, today())?.kg ?? S.plan.start : null); for (const [k, u] of urls) if (k.startsWith(p.id)) { URL.revokeObjectURL(u); urls.delete(k); } toast(kind === 'goal' ? 'Goal picture saved' : 'Photo saved'); }
     catch { toast("That photo couldn't be saved. Try another one."); }
-    return drawShots();
+    return loadShots();
   }
   if (e.target.id === 'photo') { let code = null; $('#err').textContent = 'Reading the photo.'; try { code = await readFile(file); } catch { /* handled below */ } if (code) lookup(code); else if ($('#err')) $('#err').textContent = "Couldn't find a barcode in that photo. Try closer, flat and well lit."; }
   if (e.target.id === 'restore') { let x; try { x = JSON.parse(await file.text()); } catch { /* handled below */ } e.target.value = ''; if (!checkBackup(x)) return toast("That file isn't a Bulk log backup."); ctx = { data: { ...fresh(), ...x } }; sheet(`${head('Restore this backup?')}<p>It has ${Object.keys(x.days).length} days and ${Object.keys(x.weights).length} weigh-ins. It replaces everything in the app now.</p><button class="go wide" style="margin-top:16px" data-act="restoreYes">Replace with the backup</button>`); }
@@ -648,7 +666,7 @@ const wake = () => {
 };
 document.addEventListener('visibilitychange', wake); setInterval(wake, 60000);
 addEventListener('resize', () => tab === 'progress' && S.targets && drawCharts());
-render();
+render(); loadShots();
 fetch('data/usda.json').then(r => r.ok ? r.json() : Promise.reject()).then(rows => { D.prepare(rows); if ($('#q')) showHits(); }).catch(() => { /* the built-in foods still work */ });
 Sheet.init(() => loadError ? null : S, refreshSheet);
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

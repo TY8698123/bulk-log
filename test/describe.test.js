@@ -45,7 +45,12 @@ test('a described meal can be saved', () => {
   const [a, b] = D.describe('2 eggs and toast', S).items.map(D.asFood), two = L.mealFood([a, b], 'r1', 'Eggs'); assert.equal(two.items.length, 2); assert.equal(Math.round(two.kcal), 229);
   const one = L.mealFood([b], 'f1', 'x'); assert.equal(one.g, 25); assert.equal(Math.round(one.kcal), 73);
 });
-test('the figure grows from start to goal', () => {
-  const width = t => Math.max(...L.figure(t).flatMap(([, ...n]) => n.filter((v, i) => i % 2 === 0))); assert.ok(width(0) < width(0.5) && width(0.5) < width(1)); assert.deepEqual(L.figure(-1), L.figure(0)); assert.deepEqual(L.figure(9), L.figure(1));
-  assert.ok(L.figure(0.3).flat().every(v => typeof v === 'string' || (v >= 0 && v <= 1)));
+test('the week shows every nutrient against its target', () => {
+  const e = (kcal, p, c, f) => ({ id: 'x', name: 'x', h: 9, q: 1, kcal, p, c, f }), s = { targets: { kcal: 2000, protein: 100, water: 2000 }, days: { '2026-03-09': { log: [e(1800, 50, 0, 60)], water: [2500] }, '2026-03-10': { log: [e(400, 90, 0, 0)], water: [] } } };
+  const g = L.weekGrid(s, '2026-03-10'); assert.deepEqual(g.map(r => r.name), ['Calories', 'Protein', 'Carbs', 'Fat', 'Water']);
+  assert.deepEqual(g.map(r => r.hits), [1, 1, 0, 1, 1]); assert.equal(g[0].avg, 1800); assert.equal(g[4].cells[5].share, 1); assert.equal(g[2].avg, null); assert.equal(g[0].cells.length, 7);
+});
+test('gain per week compares weekly averages', () => {
+  const w = { '2026-03-10': 71, '2026-03-05': 70.6, '2026-03-02': 70.4, '2026-02-10': 69 }, g = L.weeklyGain(w, '2026-03-10', 4);
+  assert.deepEqual(g.map(x => x.kg === null ? null : Math.round(x.kg * 100) / 100), [null, null, null, 0.4]); assert.equal(g[3].from, '2026-03-04'); assert.deepEqual(L.weeklyGain({}, '2026-03-10', 2).map(x => x.kg), [null, null]);
 });
