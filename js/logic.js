@@ -25,6 +25,9 @@ export function targets({ weight, height, age, formula, sessions, rate }) {
 
 /* ---------- foods ---------- */
 
+const BASE = new Map(FOODS.map(f => [f.id, f]));
+export const builtIn = id => BASE.get(id);
+
 export function foodIndex(state) {
   const m = new Map();
   for (const f of FOODS) m.set(f.id, f);
@@ -34,12 +37,38 @@ export function foodIndex(state) {
 
 export function comboTotal(items, index) {
   const t = { kcal: 0, p: 0, c: 0, f: 0 };
-  for (const [id, q] of items) {
-    const f = index.get(id);
+  for (const [id, n] of items) {
+    const f = index.get(id), own = BASE.get(id);
     if (!f) return null;
+    // Someone may have changed the serving size. The meal still uses the same weight.
+    const q = own?.g && f.g ? n * own.g / f.g : n;
     t.kcal += f.kcal * q; t.p += f.p * q; t.c += f.c * q; t.f += f.f * q;
   }
   return t;
+}
+
+/* ---------- recipes ---------- */
+
+// One food or logged entry as a recipe ingredient. The numbers are copied, so a
+// recipe survives an ingredient being deleted. Recipes never point at recipes.
+export const ingredient = (f, q, ref = f.items ? '' : f.id || '') =>
+  ({ ref, name: f.name, serving: f.serving || '', g: f.g || 0, q, u: { kcal: f.kcal, p: f.p, c: f.c, f: f.f }, shake: !!f.shake });
+
+// The ingredients of a built-in meal, as a starting point for your own version.
+export function comboItems(id, state) {
+  const ix = foodIndex(state);
+  return COMBOS.find(c => c.id === id).items.map(([i, n]) => { const f = ix.get(i), own = BASE.get(i); return ingredient(f, own?.g && f.g ? n * own.g / f.g : n); });
+}
+
+// Numbers for one serving, using the current details of each ingredient.
+export function recount(r, index) {
+  const items = r.items.map(i => {
+    const f = i.ref && index.get(i.ref);
+    return f && !f.items ? ingredient(f, i.g && f.g ? i.q * i.g / f.g : i.q) : i;
+  });
+  const t = { kcal: 0, p: 0, c: 0, f: 0 };
+  for (const i of items) for (const k in t) t[k] += i.u[k] * i.q / r.makes;
+  return { ...r, ...t, items, shake: items.some(i => i.shake), g: 0, serving: r.makes === 1 ? '1 serving' : `1 of ${Math.round(r.makes * 10) / 10} servings` };
 }
 
 // Turns any id (food or built-in combo) into one shape,
@@ -69,7 +98,7 @@ function whenOf(f) {
 export function search(q, state) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const index = foodIndex(state);
-  const all = [...(state.foods || []).map(f => f.id), ...COMBOS.map(c => c.id), ...FOODS.map(f => f.id)];
+  const all = new Set([...(state.foods || []).map(f => f.id), ...COMBOS.map(c => c.id), ...FOODS.map(f => f.id)]);
   const out = [];
   for (const id of all) {
     const r = resolve(id, state, index);
@@ -234,6 +263,8 @@ export function upceToUpca(e) {
 
 const num = v => { const n = typeof v === 'string' && v.trim() === '' ? NaN : Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
 
+const text = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+
 // Open Food Facts product -> our per-100 numbers. Missing values stay null.
 export function parseProduct(json, code) {
   const p = json?.product;
@@ -241,13 +272,26 @@ export function parseProduct(json, code) {
   const n = p.nutriments || {};
   let kcal = num(n['energy-kcal_100g']);
   if (kcal === null) { const kj = num(n['energy-kj_100g'] ?? n.energy_100g); if (kj !== null) kcal = kj / 4.184; }
-  const text = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
   const g = num(p.serving_quantity);
   return {
-    code, name: text(p.product_name) || text(p.product_name_en), brand: text(p.brands).split(',')[0],
+    code, name: text(p.product_name) || text(p.product_name_en), brand: text(Array.isArray(p.brands) ? p.brands[0] : p.brands).split(',')[0].replace(/^[a-z]{2}:/, '').replace(/-/g, ' '),
     g: g && g <= 2000 ? g : 100,
     per100: { kcal, p: num(n.proteins_100g), c: num(n.carbohydrates_100g), f: num(n.fat_100g) }
   };
+}
+
+// "Quaker" + "Quick oats" -> "Quaker Quick oats", without saying the brand twice.
+export const fullName = p => (p.brand && !p.name.toLowerCase().includes(p.brand.toLowerCase().split(' ')[0]) ? `${p.brand} ${p.name}` : p.name).slice(0, 80);
+
+// Search results -> products worth offering: named, with energy and protein,
+// best word match first, and the same thing listed only once.
+export function pickHits(list, q, max = 8) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean), seen = new Set();
+  return list.filter(p => p && p.name && p.per100.kcal !== null && p.per100.kcal <= 950 && p.per100.p !== null
+    && p.per100.p + (p.per100.c || 0) + (p.per100.f || 0) <= 105)
+    .map((p, i) => { const n = `${p.brand} ${p.name}`.toLowerCase(); return { p, s: words.filter(w => n.includes(w)).length, i }; })
+    .sort((a, b) => b.s - a.s || a.i - b.i).map(x => x.p)
+    .filter(p => { const k = `${fullName(p).toLowerCase()} ${Math.round(p.per100.kcal / 5)}`; return !seen.has(k) && seen.add(k); }).slice(0, max);
 }
 
 // Label numbers (per serving or per 100) -> the amount actually eaten (use, in g or ml).

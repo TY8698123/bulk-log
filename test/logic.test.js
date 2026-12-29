@@ -86,3 +86,27 @@ test('label serving scaled to what you take; short barcodes', () => {
   assert.equal(L.fromLabel({ basis: 'serving', unit: 'kcal', g: 0, use: 0, kcal: 210, p: 20 }).kcal, 210);
   assert.equal(L.upceToUpca('04252614'), '042100005264'); assert.ok(L.validBarcode('042100005264'));
 });
+
+test('recipes: per serving, follow ingredient changes, survive deletion', () => {
+  const s = base(), ix = L.foodIndex(s), r = { id: 'r1', name: 'Oats', makes: 2, items: [L.ingredient(ix.get('oats'), 2), L.ingredient(ix.get('milk'), 1)] };
+  const a = L.recount(r, ix);
+  assert.equal(a.kcal, (300 + 155) / 2); assert.equal(a.serving, '1 of 2 servings');
+  // The same oats with a bigger serving size: the recipe still holds 80 g.
+  s.foods.push({ ...ix.get('oats'), g: 80, kcal: 300, p: 10, c: 54, f: 6 });
+  const b = L.recount(a, L.foodIndex(s));
+  assert.equal(b.kcal, a.kcal); assert.equal(b.items[0].q, 1);
+  assert.equal(L.recount(b, new Map()).kcal, a.kcal);
+  // Built-in meals keep their weight too, and search lists the food once.
+  assert.equal(L.resolve('c-oategg', s).kcal, L.resolve('c-oategg', base()).kcal);
+  assert.equal(L.search('quaker', s).filter(f => f.id === 'oats').length, 1);
+});
+test('a built-in meal turned into a recipe has the same numbers', () => {
+  const s = base(); s.foods.push(gainer);
+  for (const c of COMBOS) assert.ok(Math.abs(L.recount({ makes: 1, items: L.comboItems(c.id, s) }, new Map()).kcal - L.resolve(c.id, s).kcal) < 1e-6, c.id);
+});
+test('online hits: incomplete ones dropped, best match first, no repeats', () => {
+  const h = (brand, name, kcal, p = 10) => ({ brand, name, per100: { kcal, p, c: 1, f: 1 } });
+  const out = L.pickHits([h('Other', 'Oats', 300), h('Quaker', 'Quick Oats', 375), h('Quaker', 'Quick oats', 376), h('Quaker', 'Mystery', null), h('X', 'Typo', 9000), h('Quaker', 'Quick oats XL', 760, 120), null], 'quaker quick oats');
+  assert.deepEqual(out.map(L.fullName), ['Quaker Quick Oats', 'Other Oats']);
+  assert.equal(L.parseProduct({ product: { product_name: 'A', brands: ['xx:star-nutrition', 'C'] } }, '1').brand, 'star nutrition');
+});
