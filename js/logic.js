@@ -309,24 +309,30 @@ export function looksOff({ kcal, p, c, f }) {
   return 4 * p > kcal * 1.25 || (c > 0 && f > 0 && Math.abs(m - kcal) > Math.max(40, kcal * 0.3));
 }
 
-/* ---------- AI estimates ---------- */
+/* ---------- a described meal ---------- */
 
-// The script's answer -> foods ready to log. An AI can return anything, so odd
-// rows are dropped rather than trusted. u holds the numbers for the whole amount.
-export function aiFoods(out) {
-  const ok = (v, max) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
-  return (Array.isArray(out?.items) ? out.items : []).filter(i => i && text(i.name) && ok(i.kcal, 6000) && ok(i.protein, 500) && ok(i.carbs, 1000) && ok(i.fat, 500)).slice(0, 12).map(i => {
-    const g = ok(i.amount, 5000) ? Math.round(i.amount) : 0, size = g ? `${g} ${i.unit === 'ml' ? 'ml' : 'g'}` : '', portion = text(i.portion);
-    return { name: text(i.name), serving: portion && size && !portion.includes(size) ? `${portion}, ${size}` : portion || size || '1 serving', g, q: 1, u: { kcal: i.kcal, p: i.protein, c: i.carbs, f: i.fat } };
-  });
-}
-
-// What was typed, as one food that can be saved: a plain food, or a recipe of several.
-export function aiFood(items, id, name) {
+// Foods worked out from a description, as one food that can be saved: a plain food, or a recipe of several.
+export function mealFood(items, id, name) {
   const base = { id, place: 'any', rich: false, est: true };
   if (items.length > 1) { const r = recount({ ...base, name, makes: 1, items: items.map(i => ingredient({ ...i, ...i.u }, i.q, '')) }, new Map()); return { ...r, fill: r.kcal < 450 ? 1 : 2, tags: r.kcal >= 450 ? 'breakfast meal' : 'breakfast snack' }; }
   const [i] = items, k = i.u.kcal * i.q, g = Math.round(i.g * i.q);
   return { ...base, name: i.name, serving: i.q === 1 ? i.serving : g ? `${g} ${/\bml\b/.test(i.serving) ? 'ml' : 'g'}` : `${r1(i.q)} × ${i.serving}`, g, kcal: k, p: i.u.p * i.q, c: i.u.c * i.q, f: i.u.f * i.q, shake: false, fill: k < 450 ? 1 : 2, tags: k >= 450 ? 'meal' : k >= 120 ? 'snack' : '' };
+}
+
+/* ---------- the drawn figure ---------- */
+
+// Half a body outline, [x from the middle, y], leaner then more muscular, in a 100 x 200 box.
+const HALF = [[5, 31, 6.6, 30.5], [6, 36.5, 8.6, 35.5], [12.5, 40, 15.5, 38.8], [19, 43.5, 24.5, 42.5], [23, 52, 31.5, 52], [24, 66, 33.5, 66], [24.6, 79, 32, 80], [27.4, 90, 36, 91], [28, 104, 34.4, 105], [29.4, 112, 35.6, 113], [27.4, 118, 33, 119], [25, 113, 30, 114], [25, 104, 29.8, 105], [22.4, 91, 27.4, 92], [20.6, 80, 25, 81], [18.6, 67, 23.2, 68], [17, 57, 21.6, 58], [16.6, 66, 21.4, 67], [14.2, 84, 16.4, 84], [15.8, 100, 17.4, 100], [18.4, 116, 22.4, 118], [15.4, 145, 17.2, 145], [15.8, 159, 19, 158], [11.6, 184, 12, 184], [14.6, 192, 15, 192], [11, 195, 11.4, 195], [6.4, 192, 6.4, 192], [6.6, 184, 6.4, 184], [6, 160, 5, 159], [5.6, 146, 5.2, 146], [2.4, 118, 1.6, 120]];
+// t: 0 at the starting weight, 1 at the goal. One closed line as [cmd, x, y, ...] with x and y from 0 to 1.
+export function figure(t) {
+  const k = Math.max(0, Math.min(1, t)), half = HALF.map(([a, b, c, d]) => [a + (c - a) * k, b + (d - b) * k]);
+  const pts = [...half.map(([x, y]) => [50 + x, y]), [50, 108], ...half.map(([x, y]) => [50 - x, y]).reverse()], n = pts.length, at = i => pts[(i + n) % n], r = v => Math.round(v * 1e4) / 1e4;
+  const out = [['M', r(pts[0][0] / 100), r(pts[0][1] / 200)]];
+  for (let i = 0; i < n; i++) {
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], s = 6.5;
+    out.push(['C', r((b[0] + (c[0] - a[0]) / s) / 100), r((b[1] + (c[1] - a[1]) / s) / 200), r((c[0] - (d[0] - b[0]) / s) / 100), r((c[1] - (d[1] - b[1]) / s) / 200), r(c[0] / 100), r(c[1] / 200)]);
+  }
+  return [...out, ['Z']];
 }
 
 /* ---------- google sheet ---------- */

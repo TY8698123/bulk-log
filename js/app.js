@@ -2,9 +2,10 @@ import * as L from './logic.js';
 import { startCamera, readFile } from './scan.js';
 import * as Sheet from './sheet.js';
 import { findOnline } from './find.js';
-import { estimate } from './ai.js';
+import * as D from './describe.js';
+import * as Photos from './photos.js';
 
-const VERSION = '6'; // same as in sw.js
+const VERSION = '7'; // same as in sw.js
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const n0 = v => Math.round(v).toLocaleString('en-US');
@@ -139,6 +140,8 @@ function drawProgress() {
     <p style="margin-top:12px">${done ? 'Goal reached.' : `${n1(P.goal - now)} kg to go. ${real ? 'At your current pace' : 'At your planned pace'}, about ${weeks < 104 ? nice(L.addDays(k, weeks * 7), { month: 'long', year: 'numeric' }) : 'two years or more'}.`}</p></header>
   <section><div class="head"><h2>${S.weights[k] ? "Today's weigh-in" : 'Weigh in'}</h2></div><div class="step" style="margin:0"><button data-act="kg" data-n="-0.1" aria-label="0.1 kg less">−</button><input id="kg" inputmode="decimal" aria-label="Weight in kg" value="${n1(S.weights[k] ?? tr?.latest.kg ?? P.start)}"><button data-act="kg" data-n="0.1" aria-label="0.1 kg more">+</button><button class="go" style="width:auto;font-size:17px;padding:0 20px" data-act="saveKg">Save</button></div>
     <div class="note"><h3>${msg[0]}</h3><p class="soft">${msg[1]}</p>${c.by ? `<button class="go" style="margin-top:12px" data-act="adjust" data-n="${c.by}">Change target to ${n0(S.targets.kcal + c.by)}</button>` : ''}</div></section>
+  <section id="journey"><h2>Your journey</h2>${drawFigure(now)}<div id="shots"></div><input type="file" id="shotFile" accept="image/*" aria-label="Choose a photo" tabindex="-1">
+    <p class="soft" style="margin-top:10px">Photos stay in this app on this phone. They are never sent anywhere and aren't in backups, so keep the originals in Photos.</p></section>
   <section><h2>Weight</h2><div class="chart" data-chart="weight"></div></section>
   <section><h2>Last 7 days</h2><small>Daily averages, counting only days with food logged.</small><div class="stats num" style="margin-top:14px">
     <div><b>${w.logged ? n0(w.kcal) : '–'}</b><small>kcal, target ${n0(S.targets.kcal)}</small></div><div><b>${w.logged ? n0(w.p) + ' g' : '–'}</b><small>protein, target ${n0(S.targets.protein)} g</small></div>
@@ -199,7 +202,7 @@ function drawSettings() {
   <section id="sheetLink">${drawSheet()}</section>
   <section><h2>Backup</h2><p class="soft" style="margin:6px 0 12px">Your full log lives only on this phone. Save a backup to Files or iCloud Drive now and then. ${S.backup ? `Last backup: ${nice(S.backup)}.` : 'No backup yet.'}</p>
     <div class="row"><button class="go grow" data-act="backup">Save a backup</button><label class="grow" style="margin:0"><input type="file" id="restore" accept=".json,application/json"><button class="wide" data-act="restore">Restore</button></label></div></section>
-  <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and a brand search sends the words you typed. AI lookup sends the food you typed through your own Google script to Claude, made by Anthropic. Your weight, targets and log are never included.</p><p class="soft" style="margin-top:10px">Version ${VERSION}</p></section>`;
+  <section><h2>About the numbers</h2><p class="soft" style="margin-top:6px">Restaurant and home foods are typical estimates. Targets come from a standard formula and are a starting point, so trust your weight trend over them. Barcode data comes from <a href="https://world.openfoodfacts.org" style="color:inherit">Open Food Facts</a> under the Open Database License. A scan sends them the barcode and a brand search sends the words you typed. Your weight, targets and log are never included. Foods you describe are worked out on this phone from USDA survey data (FNDDS 2019–2020), and nothing is sent.</p><p class="soft" style="margin-top:10px">Version ${VERSION}</p></section>`;
 }
 
 // Safari, the Home Screen app and a computer each keep their own log and their
@@ -217,7 +220,7 @@ function drawSheet() {
   if (!s) return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 0">Optional. Sends your daily totals, targets and weigh-ins to a sheet in your own Google account. Foods stay on this phone.</p><p class="note"><b>Not connected here.</b> You're in ${copyName()}. Each copy of the app keeps its own log, so connect the one you log in.</p><p class="soft" style="margin-top:10px"><a href="https://github.com/TY8698123/bulk-log/tree/main/google-sheet" style="color:inherit">How to set it up</a></p>
     <label>Web app link<input id="sl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label><p class="err" id="slErr" role="alert"></p><button class="go wide" data-act="sheetConnect">Connect</button>`;
   const when = s.last ? new Date(s.last).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet';
-  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected in ${copyName()}. Last sent: ${when}.${s.has ? ` It has your goal as <b>${n1(s.has.goal)} kg</b> and <b>${n0(s.has.kcal)} kcal</b> a day, and the widget catches up within about an hour.` : ''}</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div><button class="wide" style="margin-top:10px" data-act="sheetCopy">Copy the link for another copy of the app</button><p class="soft" style="margin-top:12px">AI lookup runs through the same script. <a href="${GUIDE}" target="_blank" rel="noopener" style="color:inherit">How to turn it on</a></p>`;
+  return `<h2>Google Sheet</h2><p class="soft" style="margin:6px 0 12px">Connected in ${copyName()}. Last sent: ${when}.${s.has ? ` It has your goal as <b>${n1(s.has.goal)} kg</b> and <b>${n0(s.has.kcal)} kcal</b> a day, and the widget catches up within about an hour.` : ''}</p>${s.error ? `<p class="err" style="margin:0 0 12px">${esc(s.error)}</p>` : ''}<div class="row"><button class="grow" data-act="sheetSend">Send now</button><button class="grow" data-act="sheetOff">Disconnect</button></div><button class="wide" style="margin-top:10px" data-act="sheetCopy">Copy the link for another copy of the app</button>`;
 }
 
 /* ---------- first run and body form ---------- */
@@ -262,7 +265,7 @@ const head = t => `<div class="head"><h2>${esc(t)}</h2><button class="x" data-ac
 function addSheet(mode = 'log', slot) {
   ctx = { mode, slot };
   sheet(`${head(mode === 'fav' ? 'Choose a favourite' : mode === 'ing' ? 'Add an ingredient' : mode === 'swap' ? 'Swap ' + S.routine.find(r => r.id === slot).label.toLowerCase() : 'Add food')}
-    <input id="q" type="search" placeholder="What did you eat?" aria-label="Type a food or a whole meal" enterkeyhint="search" autocomplete="off" style="margin:0"><div id="askai" style="margin-top:12px"></div>
+    <input id="q" type="search" placeholder="What did you eat?" aria-label="Type a food or a whole meal" enterkeyhint="search" autocomplete="off" style="margin:0"><div id="meal" style="margin-top:12px"></div>
     <div class="tools"><button data-act="scan" data-keep="1">Scan</button><button data-act="newFood" data-keep="1">New food</button>${mode === 'ing' ? '<button data-act="recBack">Back to recipe</button>' : '<button data-act="newRecipe" data-keep="1">New recipe</button>'}${mode === 'log' ? '<button data-act="quick">Quick add</button>' : ''}</div><ul id="hits"></ul>`);
   showHits();
 }
@@ -277,9 +280,12 @@ function showHits() {
   }
   // A recipe is made of plain foods, so built-in meals and other recipes are left out.
   if (ctx.mode === 'ing') list = list.filter(r => !r.items);
-  $('#askai').innerHTML = q ? `<button class="go wide" data-act="ai">Ask AI about “${esc(q)}”</button>` : `<p class="soft">Type it the way you'd say it, such as “2 eggs, toast and a latte”, and AI works out the numbers.</p>`;
-  $('#hits').innerHTML = list.map(r => `<li class="li"><button class="item" data-act="pick" data-id="${esc(r.id)}"><span class="grow"><b>${esc(r.name)}</b><small>${esc(r.serving)}, ${r.est ? 'about ' : ''}${macros(r)}</small></span></button>${ctx.mode === 'log' ? `<button class="plus" data-act="quickLog" data-id="${esc(r.id)}" aria-label="Log one ${esc(r.name)}">+</button>` : ''}</li>`).join('')
-    + (q ? `<li style="padding:12px 0"><button class="wide" data-act="online">Search packaged foods by brand</button></li>` : '');
+  const d = q ? D.describe(q, S) : { items: [], unknown: [] }, many = d.items.length > 1, t = total(d.items);
+  $('#meal').innerHTML = !q ? `<p class="soft">Type it the way you'd say it, such as “2 eggs, toast and a latte”.</p>` : !d.items.length ? '' : `<button class="go wide" data-act="meal">${many ? `Check ${d.items.length} foods` : `${esc(qty(d.items[0].q === 1 || d.items[0].m[d.items[0].at].gram ? 1 : d.items[0].q))}${esc(d.items[0].name)}`}, about ${n0(t.kcal)} kcal</button>`;
+  // One food: the person's own first, then everything else it could be. A whole meal: what was understood.
+  const own = many ? [] : list.slice(0, q ? 8 : 60), have = new Set(own.map(r => r.id)); ctx.found = many ? d.items : q ? D.matches(q, S, 25).filter(i => !have.has(i.ref)) : [];
+  $('#hits').innerHTML = own.map(r => `<li class="li"><button class="item" data-act="pick" data-id="${esc(r.id)}"><span class="grow"><b>${esc(r.name)}</b><small>${esc(r.serving)}, ${r.est ? 'about ' : ''}${macros(r)}</small></span></button>${ctx.mode === 'log' ? `<button class="plus" data-act="quickLog" data-id="${esc(r.id)}" aria-label="Log one ${esc(r.name)}">+</button>` : ''}</li>`).join('')
+    + ctx.found.map((i, n) => foundRow(i, many ? 'meal' : 'take', n)).join('') + (q ? `<li style="padding:12px 0">${own.length + ctx.found.length ? '' : `<p class="soft" style="margin-bottom:10px">${D.ready() ? 'No match yet. Try simpler words.' : 'Still loading the food list.'}</p>`}<button class="wide" data-act="online">Search packaged foods by brand</button></li>` : '');
 }
 
 function portion(id, opts = {}) {
@@ -306,7 +312,7 @@ function foodForm(o = {}) {
   sheet(`${head(f ? 'Edit food' : isG ? 'Your mass gainer' : 'New food')}${o.note ? `<p class="note" style="margin:0 0 4px">${esc(o.note)}</p>` : ''}
     ${isG && !f && !o.code ? '<button class="wide" data-act="scan" data-keep="gainer">Scan the barcode instead</button>' : ''}
     <label>Brand and name<input id="fn" autocomplete="off" placeholder="Quaker quick oats" value="${esc(f?.name || o.name || (isG ? 'Mass gainer shake' : ''))}"></label>
-    <div class="row" style="margin-top:10px"><button class="grow" data-act="fillAI">Fill in with AI</button><button class="grow" data-act="find">Search brands</button></div><div id="net" aria-live="polite"></div>
+    <div class="row" style="margin-top:10px"><button class="grow" data-act="fillIn">Fill in for me</button><button class="grow" data-act="find">Search brands</button></div><div id="net" aria-live="polite"></div>
     ${f ? `<p class="soft" style="margin-top:16px">Numbers for one serving${f.g ? '' : f.serving ? ` (${esc(f.serving)})` : ''}.</p><div class="two"><label>Serving size, g or ml<input id="fg" inputmode="decimal" placeholder="Optional" value="${v(f.g || '')}"></label><label>Energy, kcal<input id="fk" inputmode="decimal" value="${v(f.kcal)}"></label>${nums}</div><button class="wide" id="fscale" style="margin-top:12px" data-act="scaleFood" hidden></button>`
     : `<div class="two"><label>Label numbers are<select id="fb"><option value="serving">Per serving</option><option value="100" ${p ? 'selected' : ''}>Per 100 g or ml</option></select></label><label>Energy in<select id="fu"><option>kcal</option><option>kJ</option></select></label>
     <label id="fgl">Serving on label, g<input id="fg" inputmode="decimal"></label><label>${isG ? 'You take, g' : 'You eat, g'}<input id="fa" inputmode="decimal" value="${v(p ? o.g : '')}"></label>
@@ -350,44 +356,65 @@ function useHit(h) {
   formSum();
 }
 
-/* ---------- AI estimates ---------- */
-let guess = null; // what the AI suggested, while it is being checked
-const GUIDE = 'https://github.com/TY8698123/bulk-log/tree/main/google-sheet#add-ai-food-lookup';
-const setupHelp = s => s === 'sheet' ? '<button class="go wide" style="margin-top:12px" data-act="goSheet">Connect it in Settings</button>' : s ? `<p style="margin-top:12px"><a href="${GUIDE}" target="_blank" rel="noopener" style="color:inherit;font-weight:650">How to turn on AI lookup</a></p>` : '';
-async function askAI(q) {
-  const keep = { mode: ctx.mode, slot: ctx.slot }, turn = ++asking; if (!q) return;
-  sheet(`${head('Working it out')}<div id="wait" aria-live="polite"><p><b>${esc(q)}</b></p><p class="soft" style="margin-top:6px">AI is estimating the portion and nutrition. This usually takes a few seconds.</p></div>`);
-  const box = $('#wait'), r = await estimate(q);
-  if (turn !== asking || !box.isConnected || !$('#sheet').open) return;
-  ctx = keep; guess = { q, ...r };
-  if (r.items) return guessSheet();
-  sheet(`${head(r.setup ? 'AI lookup is not set up' : 'No estimate this time')}<p>${esc(r.error)}</p>${setupHelp(r.setup)}${r.setup ? '' : `<label>What did you eat?<input id="aq" autocomplete="off" value="${esc(q)}"></label><button class="go wide" style="margin-top:12px" data-act="aiAgain">Ask again</button>`}
-    <div class="row" style="margin-top:10px"><button class="grow" data-act="aiBrand">Search brands</button><button class="grow" data-act="aiForm">Type it in</button></div>`);
+/* ---------- a meal in plain words ---------- */
+let guess = null; // the foods worked out from what was typed, while they are being checked
+const total = items => items.reduce((t, i) => { const n = D.nutrition(i); for (const k in t) t[k] += n[k]; return t; }, { kcal: 0, p: 0, c: 0, f: 0 });
+const showQ = v => (Math.round(v * 100) / 100).toString();
+const howMany = i => i.m[i.at].gram ? `${n0(i.q)} ${i.m[i.at].label}` : `${qty(i.q)}${i.m[i.at].label}`;
+function readMeal(q) {
+  if (!q) return; const { items, unknown } = D.describe(q, S); guess = { q, items, unknown }; ctx = { mode: ctx.mode, slot: ctx.slot };
+  if (items.length) return guessSheet();
+  sheet(`${head("I don't know that one")}<p>Try other words, or search packaged foods by brand.</p><label>What did you eat?<input id="aq" autocomplete="off" enterkeyhint="search" value="${esc(q)}"></label><button class="go wide" style="margin-top:12px" data-act="mealAgain">Try again</button>
+    <div class="row" style="margin-top:10px"><button class="grow" data-act="mealBrand">Search brands</button><button class="grow" data-act="mealForm">Type it in</button></div>`);
 }
 function guessSheet() {
-  const m = ctx.mode;
-  sheet(`${head('Check the estimate')}<label style="margin-top:0">What you had<input id="aq" autocomplete="off" enterkeyhint="search" value="${esc(guess.q)}"></label><button class="wide" id="aagain" style="margin-top:10px" data-act="aiAgain" hidden>Ask again</button>
-    <ul style="margin-top:10px">${guess.items.map((i, n) => `<li class="li"><span class="item"><span class="grow"><b>${esc(i.name)}</b><small>${esc(i.serving)}</small><small id="ak${n}" class="num" style="display:block"></small></span></span><input class="amt" data-ai="${n}" inputmode="decimal" aria-label="Amount of ${esc(i.name)}" value="${n1(i.g ? i.g * i.q : i.q)}"><span class="unit">${i.g ? (/\bml\b/.test(i.serving) ? 'ml' : 'g') : '×'}</span><button class="plus del" data-act="aiDel" data-i="${n}" aria-label="Remove ${esc(i.name)}">✕</button></li>`).join('')}</ul>
-    ${guess.note ? `<p class="note">${esc(guess.note)}</p>` : ''}<div class="sum num" id="asum"></div>
+  const m = ctx.mode, opt = (x, i, at) => `<option value="${i}" ${i === at ? 'selected' : ''}>${x.gram ? (x.label === 'g' ? 'grams' : 'ml') : esc(x.label) + (x.g && !/\d ?(g|ml)\b/.test(x.label) ? `, ${n0(x.g)} g` : '')}</option>`;
+  sheet(`${head('Check your meal')}<label style="margin-top:0">What you had<input id="aq" autocomplete="off" enterkeyhint="search" value="${esc(guess.q)}"></label><button class="wide" id="aagain" style="margin-top:10px" data-act="mealAgain" hidden>Update</button>
+    <ul style="margin-top:8px">${guess.items.map((i, n) => `<li class="got"><div class="li"><button class="item" data-act="mealSwap" data-i="${n}"><span class="grow"><b>${esc(i.name)}</b><small id="ak${n}" class="num"></small></span><span class="do">Change</span></button><button class="plus del" data-act="mealDel" data-i="${n}" aria-label="Remove ${esc(i.name)}">✕</button></div>
+      <div class="how"><input data-mq="${n}" inputmode="decimal" aria-label="Amount of ${esc(i.name)}" value="${showQ(i.q)}"><select data-mm="${n}" aria-label="Measure for ${esc(i.name)}">${i.m.map((x, k) => opt(x, k, i.at)).join('')}</select></div>
+      ${i.missed.length || i.unsure ? `<p class="flag">${i.missed.length ? `I don't know “${esc(i.missed.join(' '))}”, so this is the plain version.` : 'Check the amount. I had to guess the size.'}</p>` : ''}</li>`).join('')}</ul>
+    ${guess.unknown.length ? `<p class="note">I left out ${guess.unknown.map(u => `“${esc(u)}”`).join(' and ')} because I don't know it. Reword it above, or add it separately.</p>` : ''}<div class="sum num" id="asum"></div>
     ${m === 'log' ? '<label class="check" style="margin:0 0 14px"><input type="checkbox" id="akeep">Save as a favourite too</label>' : ''}<p class="err" id="err" role="alert"></p>
-    <button class="go wide" data-act="aiDone">${m === 'fav' ? 'Save favourite' : m === 'ing' ? 'Add to recipe' : m === 'swap' ? 'Use this' : 'Log it'}</button><p class="soft" style="margin-top:10px">An estimate, not a label. Change any amount that looks wrong.</p>`);
+    <button class="go wide" data-act="mealDone">${m === 'fav' ? 'Save favourite' : m === 'ing' ? 'Add to recipe' : m === 'swap' ? 'Use this' : 'Log it'}</button><p class="soft" style="margin-top:10px">Typical values, not a label. Change any amount that looks wrong.</p>`);
   guessSum();
 }
 function guessSum() {
-  const t = { kcal: 0, p: 0, c: 0, f: 0 };
-  guess.items.forEach((i, n) => { for (const k in t) t[k] += i.u[k] * i.q; $('#ak' + n).textContent = macros({ kcal: i.u.kcal * i.q, p: i.u.p * i.q }); });
-  $('#asum').innerHTML = `<b>${n0(t.kcal)} kcal</b>${n0(t.p)} g protein, ${n0(t.c)} g carbs, ${n0(t.f)} g fat`;
+  guess.items.forEach((i, n) => { $('#ak' + n).textContent = `${macros(D.nutrition(i))}${i.from && i.from.toLowerCase() !== i.name.toLowerCase() ? `. ${i.from}` : ''}`; });
+  const t = total(guess.items); $('#asum').innerHTML = `<b>${n0(t.kcal)} kcal</b>${n0(t.p)} g protein, ${n0(t.c)} g carbs, ${n0(t.f)} g fat`;
 }
+function swapSheet(n) {
+  const i = guess.items[n]; ctx = { ...ctx, swapN: n };
+  sheet(`${head('Change this food')}<input id="sq" type="search" aria-label="Search foods" enterkeyhint="search" autocomplete="off" style="margin:0" value="${esc(i.typed)}"><ul id="shits" style="margin-top:8px"></ul><button class="wide" style="margin-top:12px" data-act="mealBack">Keep ${esc(i.name)}</button>`); showSwap();
+}
+const foundRow = (i, act, n) => `<li><button class="item" data-act="${act}" data-i="${n}"><span class="grow"><b>${esc(i.name)}</b><small>${esc(howMany(i))}, about ${macros(D.nutrition(i))}</small></span></button></li>`;
+function showSwap() { ctx.found = D.matches($('#sq').value, S, 30, guess.items[ctx.swapN].asked); $('#shits').innerHTML = ctx.found.map((i, n) => foundRow(i, 'mealTake', n)).join('') || '<li><p class="soft">No match. Try fewer or simpler words.</p></li>'; }
 // The food form takes one food, so several are added together.
-async function fillAI() {
-  const q = $('#fn').value.trim(), box = $('#net'), turn = ++asking; if (!q) return void (box.innerHTML = '<p class="err">Type the food first.</p>');
-  $('#fn').blur(); box.innerHTML = '<p class="soft" style="margin-top:12px">AI is working it out. This usually takes a few seconds.</p>';
-  const r = await estimate(q);
-  if (turn !== asking || !box.isConnected) return;
-  if (!r.items) return void (box.innerHTML = `<p class="err" style="margin-top:12px">${esc(r.error)}</p>${setupHelp(r.setup)}`);
-  const f = L.aiFood(r.items, '', q), g = f.g || r.items.reduce((s, i) => s + i.g, 0) || 100;
-  useHit({ name: q, brand: '', from: 'AI estimate', code: '', g, per100: { kcal: f.kcal * 100 / g, p: f.p * 100 / g, c: f.c * 100 / g, f: f.f * 100 / g } });
-  if (r.note) $('#net').insertAdjacentHTML('beforeend', `<p class="soft" style="margin-top:8px">${esc(r.note)}</p>`);
+function fillIn() {
+  const q = $('#fn').value.trim(), box = $('#net'); asking++; if (!q) return void (box.innerHTML = '<p class="err">Type the food first.</p>');
+  const it = D.describe(q, S).items.map(D.asFood); $('#fn').blur();
+  if (!it.length) return void (box.innerHTML = '<p class="soft" style="margin-top:12px">I don\'t know that one. Try Search brands, or fill in the label below.</p>');
+  const f = L.mealFood(it, '', q), g = f.g || it.reduce((s, i) => s + i.g * i.q, 0) || 100;
+  useHit({ name: q, brand: '', from: `typical ${it.map(i => i.name).join(', ')}`, code: '', g, per100: { kcal: f.kcal * 100 / g, p: f.p * 100 / g, c: f.c * 100 / g, f: f.f * 100 / g } });
+}
+
+/* ---------- the journey: figure and photos ---------- */
+const pathOf = t => L.figure(t).map(([c, ...n]) => c + n.map((v, i) => Math.round(v * (i % 2 ? 200 : 100) * 100) / 100).join(' ')).join('');
+function drawFigure(now) {
+  const P = S.plan, span = P.goal - P.start, t = span > 0 ? Math.max(0, Math.min(1, (now - P.start) / span)) : 1, headAt = 'cx="50" cy="19" rx="8.2" ry="10.6"', gained = Math.max(0, now - P.start);
+  const next = Math.min(P.goal, P.start + (Math.floor(gained / 0.5 + 0.001) + 1) * 0.5);
+  return `<div class="fig"><svg viewBox="8 4 84 196" role="img" aria-label="A drawn figure, ${Math.round(t * 100)}% of the way to your goal shape"><path d="${pathOf(1)}" class="aim"/><ellipse ${headAt} class="me"/><path d="${pathOf(t)}" class="me"/></svg>
+    <div><p class="num"><b>${n1(gained)} kg</b> gained of ${n1(Math.max(0, span))}</p><p style="margin-top:10px">${now >= P.goal ? 'You filled the whole outline.' : `The figure fills out toward the dashed outline as you gain. Next step: <b class="num">${n1(next)} kg</b>.`}</p><p class="soft" style="margin-top:10px">A drawing, not a prediction. Training decides how much of it is muscle.</p></div></div>`;
+}
+let shots = [], urls = new Map();
+const srcOf = p => { if (!urls.has(p.id + p.day)) urls.set(p.id + p.day, URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' }))); return urls.get(p.id + p.day); };
+const caption = p => p.kind === 'goal' ? 'Goal picture' : `${nice(p.day, { day: 'numeric', month: 'short', year: 'numeric' })}${p.kg ? `, ${n1(p.kg)} kg` : ''}`;
+const shot = (p, label) => `<button class="shot" data-act="shot" data-id="${esc(p.id)}"><img src="${srcOf(p)}" alt="${esc(label)}"><b>${label}</b><small class="num">${p.kind === 'goal' ? `${n1(S.plan.goal)} kg` : caption(p)}</small></button>`;
+const empty = (label, kind, more) => `<button class="shot new" data-act="addShot" data-kind="${kind}"><span>+</span><b>${label}</b><small>${more}</small></button>`;
+async function drawShots() {
+  try { shots = await Photos.list(); } catch { const b = $('#shots'); if (b) b.innerHTML = '<p class="soft">Photos can\'t be stored in this browser.</p>'; return; }
+  const box = $('#shots'); if (!box) return; const me = shots.filter(p => p.kind === 'me'), goal = shots.find(p => p.kind === 'goal');
+  box.innerHTML = `<div class="shots">${me.length ? shot(me[0], 'Start') : empty('Start', 'me', 'Add a photo')}${me.length > 1 ? shot(me.at(-1), 'Latest') : empty('Now', 'me', me.length ? 'Add the next one' : 'Later')}${goal ? shot(goal, 'Goal') : empty('Goal', 'goal', 'Add a picture')}</div>
+    ${me.length > 1 ? `<div class="row" style="margin-top:10px"><button class="go grow" data-act="addShot" data-kind="me">Add a photo</button><button class="grow" data-act="allShots">See all ${me.length}</button></div>` : ''}`;
 }
 
 /* ---------- recipes ---------- */
@@ -491,17 +518,32 @@ const act = {
     const f = id ? ix1(id) : null;
     foodForm({ food: e ? { ...(f || {}), ...e.u, id: f ? id : '', name: e.name, serving: e.serving, g: !f ? e.g || 0 : e.serving === f.serving ? f.g : 0 } : f, entry: e, back: !e });
   },
-  ai() { askAI($('#q').value.trim()); }, aiAgain() { askAI($('#aq').value.trim()); }, fillAI,
-  aiBrand() { foodForm({ name: guess.q }); find(); }, aiForm() { foodForm({ name: guess.q }); },
-  aiDel(d) { guess.items.splice(+d.i, 1); guess.items.length ? guessSheet() : addSheet(ctx.mode, ctx.slot); },
-  aiDone() {
-    const it = guess.items, m = ctx.mode; if (it.some(i => !(i.q > 0))) return void ($('#err').textContent = 'Every food needs an amount.');
+  meal() { readMeal($('#q').value.trim()); }, mealAgain() { readMeal($('#aq').value.trim()); }, fillIn, mealBack() { guessSheet(); },
+  mealBrand() { foodForm({ name: guess.q }); find(); }, mealForm() { foodForm({ name: guess.q }); },
+  mealDel(d) { guess.items.splice(+d.i, 1); guess.items.length ? guessSheet() : addSheet(ctx.mode, ctx.slot); },
+  mealSwap(d) { swapSheet(+d.i); }, mealTake(d) { guess.items[ctx.swapN] = { ...ctx.found[+d.i], typed: guess.items[ctx.swapN].typed }; guessSheet(); },
+  // One food picked from the list under the search box.
+  take(d) { const i = ctx.found[+d.i]; guess = { q: i.name, items: [i], unknown: [] }; guessSheet(); },
+  mealDone() {
+    const m = ctx.mode; if (guess.items.some(i => !(i.q > 0))) return void ($('#err').textContent = 'Every food needs an amount.');
+    const it = guess.items.map(D.asFood), keep = m === 'fav' || m === 'swap' || $('#akeep')?.checked;
     if (m === 'ing') { draft.items.push(...it.map(i => L.ingredient({ ...i, ...i.u }, i.q, ''))); return recipeSheet(); }
-    const name = (guess.q[0].toUpperCase() + guess.q.slice(1)).slice(0, 80), keep = m !== 'log' || $('#akeep').checked;
-    if (!keep) { closeSheet(); logAll(it.map(i => ({ r: { name: i.name, serving: i.serving, ...i.u }, q: i.q, extra: { g: i.g } }))); return render(); }
-    const food = L.aiFood(it, (it.length > 1 ? 'r' : 'f') + uid(), name); keepFood(food);
-    if (m === 'swap') Object.assign(S.routine.find(r => r.id === ctx.slot), { ref: food.id, q: 1 }); else S.favs.push({ id: food.id, q: 1 });
-    closeSheet(); if (m === 'log') log(food); else { save(); toast(m === 'swap' ? 'Routine updated' : 'Saved to your favourites'); } render();
+    let one = it.length === 1 && it[0].ref && { id: it[0].ref, q: it[0].q };
+    if (keep && !one) { const f = L.mealFood(it, (it.length > 1 ? 'r' : 'f') + uid(), (guess.q[0].toUpperCase() + guess.q.slice(1)).slice(0, 80)); keepFood(f); one = { id: f.id, q: 1 }; }
+    if (m === 'swap') Object.assign(S.routine.find(r => r.id === ctx.slot), { ref: one.id, q: one.q });
+    else if (keep) { const had = S.favs.find(f => f.id === one.id); had ? had.q = one.q : S.favs.push(one); }
+    closeSheet();
+    if (m !== 'log') { save(); toast(m === 'swap' ? 'Routine updated' : 'Saved to your favourites'); }
+    else if (keep) log(L.resolve(one.id, S), one.q);
+    else logAll(it.map(i => ({ r: { id: i.ref, name: i.name, serving: i.serving, ...i.u, shake: i.ref && ix1(i.ref)?.shake }, q: i.q, extra: i.g ? { g: i.g } : {} })));
+    render();
+  },
+  addShot(d) { ctx = { ...ctx, kind: d.kind }; $('#shotFile').click(); },
+  shot(d) { const p = shots.find(x => x.id === d.id); if (!p) return; ctx = { shot: p }; sheet(`${head(caption(p))}<img class="full" src="${srcOf(p)}" alt="${esc(caption(p))}">${p.kind === 'goal' ? '<button class="wide" data-act="addShot" data-kind="goal">Choose another picture</button>' : ''}<button class="wide" style="margin-top:10px" data-act="delShot">Delete</button>`); },
+  allShots() { const me = shots.filter(p => p.kind === 'me'); sheet(`${head('Your photos')}<div class="shots">${me.map(p => shot(p, `${n1(p.kg || 0)} kg`)).join('')}</div>`); },
+  async delShot() {
+    const p = ctx.shot; closeSheet(); try { await Photos.remove(p.id); } catch { return toast('Could not delete it. Try again.'); }
+    toast('Photo deleted', async () => { await Photos.put(p); drawShots(); }); drawShots();
   },
   find, useHit(d) { useHit(ctx.hits[+d.i]); }, online() { const name = $('#q').value.trim(); foodForm({ name }); find(); },
   scaleFood() { const g = num('#fg'), k = g / ctx.baseG; for (const id of ['#fk', '#fp', '#fc', '#ff']) if (num(id) >= 0) $(id).value = n1(num(id) * k); ctx.baseG = g; formSum(); },
@@ -563,10 +605,11 @@ function checkBackup(x) {
 }
 
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) act[b.dataset.act]?.(b.dataset, b); else if (e.target.id === 'sheet') closeSheet(); });
-document.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; if (e.target.id === 'q' || e.target.id === 'aq') { e.preventDefault(); askAI(e.target.value.trim()); } });
+document.addEventListener('keydown', e => { if (e.key !== 'Enter' || e.isComposing) return; if (e.target.id === 'q' || e.target.id === 'aq') { e.preventDefault(); readMeal(e.target.value.trim()); } });
 document.addEventListener('input', e => {
   const id = e.target.id;
-  if (e.target.dataset.ai) { const i = guess.items[+e.target.dataset.ai], v = parseFloat(e.target.value.replace(',', '.')); i.q = v > 0 ? (i.g ? v / i.g : v) : 0; guessSum(); }
+  if (e.target.dataset.mq) { const v = parseFloat(e.target.value.replace(',', '.')); guess.items[+e.target.dataset.mq].q = v > 0 && v < 20000 ? v : 0; guessSum(); }
+  else if (id === 'sq') showSwap();
   else if (id === 'aq') { if ($('#aagain')) $('#aagain').hidden = !e.target.value.trim() || e.target.value.trim() === guess.q; }
   else if (e.target.dataset.ri) { const i = draft.items[+e.target.dataset.ri], v = parseFloat(e.target.value.replace(',', '.')); i.q = v > 0 ? (i.g ? v / i.g : v) : 0; recipeSum(); }
   else if (id === 'rn') draft.name = e.target.value; else if (id === 'rm') { draft.makes = e.target.value; recipeSum(); }
@@ -574,7 +617,17 @@ document.addEventListener('input', e => {
   else if (id === 'pg') { $('#pq').value = Math.round(1000 * (num('#pg') || 0) / ctx.r.g) / 1000; showSum(); } else if (/^f[abcfgknpu]$/.test(id)) formSum(); else if (/^b[wghafsr]$/.test(id)) showCalc();
 });
 document.addEventListener('change', async e => {
+  if (e.target.dataset.mm) { // keep the same weight when moving to grams, otherwise start from one
+    const i = guess.items[+e.target.dataset.mm], was = i.m[i.at], x = i.m[+e.target.value]; i.q = x.gram ? Math.round(i.q * was.g) || 100 : was.gram ? 1 : i.q || 1; i.at = +e.target.value; i.unsure = false;
+    $(`[data-mq="${e.target.dataset.mm}"]`).value = showQ(i.q); return guessSum();
+  }
   const file = e.target.files?.[0]; if (!file) return;
+  if (e.target.id === 'shotFile') {
+    const kind = ctx.kind; e.target.value = ''; closeSheet();
+    try { const p = await Photos.add(file, kind, today(), kind === 'me' ? L.weightTrend(S.weights, today())?.kg ?? S.plan.start : null); for (const [k, u] of urls) if (k.startsWith(p.id)) { URL.revokeObjectURL(u); urls.delete(k); } toast(kind === 'goal' ? 'Goal picture saved' : 'Photo saved'); }
+    catch { toast("That photo couldn't be saved. Try another one."); }
+    return drawShots();
+  }
   if (e.target.id === 'photo') { let code = null; $('#err').textContent = 'Reading the photo.'; try { code = await readFile(file); } catch { /* handled below */ } if (code) lookup(code); else if ($('#err')) $('#err').textContent = "Couldn't find a barcode in that photo. Try closer, flat and well lit."; }
   if (e.target.id === 'restore') { let x; try { x = JSON.parse(await file.text()); } catch { /* handled below */ } e.target.value = ''; if (!checkBackup(x)) return toast("That file isn't a Bulk log backup."); ctx = { data: { ...fresh(), ...x } }; sheet(`${head('Restore this backup?')}<p>It has ${Object.keys(x.days).length} days and ${Object.keys(x.weights).length} weigh-ins. It replaces everything in the app now.</p><button class="go wide" style="margin-top:16px" data-act="restoreYes">Replace with the backup</button>`); }
 });
@@ -586,7 +639,7 @@ function render() {
   if (loadError) { $('#view').innerHTML = '<section class="top"><h1>Your saved log could not be read</h1><p style="margin:12px 0">Nothing has been deleted. Restore a backup to carry on.</p><input type="file" id="restore" accept=".json,application/json"><button class="go" data-act="restore">Restore a backup</button></section>'; return; }
   $('#view').innerHTML = !ready ? drawSetup() : tab === 'today' ? drawToday() : tab === 'progress' ? drawProgress() : drawSettings();
   document.querySelectorAll('nav [data-act=tab]').forEach(b => { const on = b.dataset.id === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-  if (ready && tab === 'progress') drawCharts();
+  if (ready && tab === 'progress') { drawCharts(); drawShots(); }
 }
 // Coming back to the app: pick up a new day and keep the pace line honest.
 const wake = () => {
@@ -596,5 +649,6 @@ const wake = () => {
 document.addEventListener('visibilitychange', wake); setInterval(wake, 60000);
 addEventListener('resize', () => tab === 'progress' && S.targets && drawCharts());
 render();
+fetch('data/usda.json').then(r => r.ok ? r.json() : Promise.reject()).then(rows => { D.prepare(rows); if ($('#q')) showHits(); }).catch(() => { /* the built-in foods still work */ });
 Sheet.init(() => loadError ? null : S, refreshSheet);
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});

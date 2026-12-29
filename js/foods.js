@@ -60,6 +60,16 @@ export const FOODS = [
   F('hargow', 'Har gow', '4 pieces', 0, 190, 9, 23, 7, 'out', 2, 0, 'dim sum shrimp snack'),
   F('congee', 'Pork and century egg congee', '1 bowl', 0, 325, 19, 46, 7, 'out', 2, 0, 'breakfast'),
   F('charsiubao', 'Steamed char siu bun', '1', 0, 210, 7, 34, 5, 'out', 1, 0, 'snack bao'),
+  // Taiwan meals out
+  F('twbeefnoodle', 'Taiwanese beef noodle soup', '1 large bowl', 0, 650, 38, 75, 22, 'out', 3, 0, 'niu rou mian meal'),
+  F('luroufan', 'Braised pork rice', '1 bowl', 0, 530, 17, 66, 22, 'out', 2, 0, 'lu rou fan minced pork meal'),
+  F('xlb', 'Xiao long bao', '8 pieces', 0, 477, 22, 50, 21, 'out', 2, 0, 'soup dumplings meal'),
+  F('jipai', 'Fried chicken cutlet', '1 large', 0, 600, 38, 38, 33, 'out', 3, 0, 'ji pai snack meal'),
+  F('bento', 'Pork chop bento', '1 box', 0, 850, 38, 100, 33, 'out', 3, 0, 'bian dang lunch box meal'),
+  F('chickenbento', 'Chicken leg bento', '1 box', 0, 800, 42, 95, 28, 'out', 3, 0, 'bian dang lunch box meal'),
+  F('guabao', 'Gua bao', '1', 0, 400, 15, 42, 19, 'out', 2, 0, 'pork belly bun snack'),
+  F('danbing', 'Egg crepe roll', '1', 0, 300, 12, 30, 15, 'out', 1, 0, 'dan bing breakfast'),
+  F('scallionegg', 'Scallion pancake with egg', '1', 0, 404, 13, 43, 20, 'out', 2, 0, 'cong you bing breakfast snack'),
   // Other meals out
   F('gyudon', 'Beef rice bowl', '1 regular', 0, 745, 27, 98, 27, 'out', 3, 0, 'gyudon japanese meal'),
   F('ramen', 'Tonkotsu ramen', '1 bowl', 0, 850, 34, 90, 39, 'out', 3, 0, 'japanese meal'),
